@@ -120,4 +120,6 @@ $emr_icons = array(
 			</div>
 		</div>
 	<?php endif; ?>
+
+	<?php echo \emr()->uiHelper()->getReviewArea(); // Escaped in UIHelper. ?>
 </section>

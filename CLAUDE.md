@@ -295,6 +295,17 @@ docs/                      - the documentation and test plan, the bulk design no
   lines with the img/icons SVGs, the "Open Bulk Enhance" button) is built and
   escaped in PHP; `scss/notices.scss` compiles to `css/notices.css`, enqueued
   on those screens by `admin_scripts()`.
+- **Review links:** `UIHelper::REVIEW_URL` (the plugin's five-star review form
+  on WordPress.org) is the one target, always in a new tab. Three helpers
+  build the escaped markup with five star emoji (`getReviewStars()`):
+  `getRateUsButton()`, the "Rate Us!" button at the end of every
+  `.emr-page-header` (replace, remove background, upscale, success, bulk;
+  SPIO's header button; styles in `scss/_page-header.scss`);
+  `getReviewArea()`, the text and button that close the bulk dashboard and
+  finished panels (SPIO's "Rate ShortPixel"; `scss/bulk.scss`); and
+  `getReviewLine()`, the line above the countdown of the success screen.
+  They have no capability check: whoever reaches the screen sees them. The
+  error screen has no header bar and no review link.
 - **AI credits:** background removal and upscale use 8 AI credits per image
   (`ApiKeyManager::AI_CREDITS_PER_IMAGE`, the one place the number lives).
   `ApiKeyManager::getAiCredits()` reads the `PlanType` / `CaptionsCalls*`

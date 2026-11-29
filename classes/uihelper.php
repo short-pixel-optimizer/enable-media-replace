@@ -80,6 +80,14 @@ class UIHelper
 	const NOTICE_BULK_ENHANCE = 'EMR002';
 
 	/**
+	 * Where every review button and link points: the review form of the plugin
+	 * on WordPress.org, filtered on five stars.
+	 *
+	 * @var string
+	 */
+	const REVIEW_URL = 'https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post';
+
+	/**
 	 * A number for display: number_format_i18n() without a trailing ".00",
 	 * and a plain space for a locale's non-breaking thousands separator
 	 * (SPIO's UiHelper::formatNumber()). A non-numeric value is returned as is.
@@ -1022,6 +1030,75 @@ class UIHelper
 			. '<img class="icon" src="' . esc_url(plugins_url('img/icons/shortpixel.svg', EMR_ROOT_FILE)) . '" width="30" height="30" alt="">'
 			. '<span>' . esc_html__('Buy Unlimited AI credits', 'enable-media-replace') . '</span>'
 			. '</a>';
+	}
+
+	/**
+	 * The five stars of the review buttons and links, hidden from screen
+	 * readers (the text next to them says what the link does).
+	 *
+	 * @return string HTML.
+	 */
+	public function getReviewStars()
+	{
+		return '<span class="emr-stars" aria-hidden="true">&#11088;&#11088;&#11088;&#11088;&#11088;</span>';
+	}
+
+	/**
+	 * The "Rate Us!" button in the header bar of every EMR screen
+	 * (`.emr-page-header`), after ShortPixel Image Optimizer's header button,
+	 * with five stars. Opens REVIEW_URL in a new tab. Styles:
+	 * scss/_page-header.scss.
+	 *
+	 * @return string Escaped HTML.
+	 */
+	public function getRateUsButton()
+	{
+		return '<a class="emr-rate-us" href="' . esc_url(self::REVIEW_URL) . '" target="_blank" rel="noopener noreferrer">'
+			. $this->getReviewStars()
+			. '<span class="emr-rate-us-label">' . esc_html__('Rate Us!', 'enable-media-replace') . '</span>'
+			. '</a>';
+	}
+
+	/**
+	 * The review area at the end of the bulk dashboard and finished panels,
+	 * after the "Rate ShortPixel" button of ShortPixel Image Optimizer's bulk
+	 * page: one line of text and a button to REVIEW_URL (new tab). Styles:
+	 * scss/bulk.scss.
+	 *
+	 * @return string Escaped HTML.
+	 */
+	public function getReviewArea()
+	{
+		return '<div class="emr-bulk-review">'
+			. '<p class="emr-bulk-review-text">' . esc_html__('Happy with Enable Media Replace? Your review helps other people find the plugin.', 'enable-media-replace') . '</p>'
+			. '<a class="button emr-bulk-review-button" href="' . esc_url(self::REVIEW_URL) . '" target="_blank" rel="noopener noreferrer">'
+			. $this->getReviewStars()
+			. '<span>' . esc_html__('Rate Enable Media Replace', 'enable-media-replace') . '</span>'
+			. '</a>'
+			. '</div>';
+	}
+
+	/**
+	 * The review line of the success screen, shown after a replacement, a
+	 * background removal or an upscale: a short text and a link to REVIEW_URL
+	 * (new tab) with the five stars.
+	 *
+	 * @return string Escaped HTML.
+	 */
+	public function getReviewLine()
+	{
+		$link = '<a class="emr-review-link" href="' . esc_url(self::REVIEW_URL) . '" target="_blank" rel="noopener noreferrer">'
+			. sprintf(
+				/* translators: %s: five star symbols. */
+				esc_html__('Leave us a %s review', 'enable-media-replace'),
+				$this->getReviewStars() . '<span class="screen-reader-text">' . esc_html__('five-star', 'enable-media-replace') . '</span>'
+			)
+			. '</a>';
+
+		return '<p class="emr-success-review">'
+			/* translators: %s: the link "Leave us a (five stars) review". */
+			. sprintf(esc_html__('Happy with Enable Media Replace? %s, it helps us a lot!', 'enable-media-replace'), $link)
+			. '</p>';
 	}
 
 	/**

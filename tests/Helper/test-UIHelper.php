@@ -1306,4 +1306,37 @@ class UIHelperTest extends WP_UnitTestCase {
 			update_option( $name, $value );
 		}
 	}
+
+	/*
+	 * The review button, area and line.
+	 */
+
+	public function test_rate_us_button_opens_the_five_star_review_form_in_a_new_tab() {
+		$html = UIHelper::getInstance()->getRateUsButton();
+
+		$this->assertSame( 'https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post', UIHelper::REVIEW_URL );
+		$this->assertStringStartsWith( '<a class="emr-rate-us" href="https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post" target="_blank" rel="noopener noreferrer">', $html );
+		$this->assertStringContainsString( '<span class="emr-stars" aria-hidden="true">&#11088;&#11088;&#11088;&#11088;&#11088;</span>', $html );
+		$this->assertSame( 5, substr_count( $html, '&#11088;' ), 'Five stars, not one as in SPIO.' );
+		$this->assertStringEndsWith( '<span class="emr-rate-us-label">Rate Us!</span></a>', $html );
+	}
+
+	public function test_review_area_has_a_text_and_a_button_to_the_review_form() {
+		$html = UIHelper::getInstance()->getReviewArea();
+
+		$this->assertStringStartsWith( '<div class="emr-bulk-review"><p class="emr-bulk-review-text">Happy with Enable Media Replace? Your review helps other people find the plugin.</p>', $html );
+		$this->assertStringContainsString( '<a class="button emr-bulk-review-button" href="https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post" target="_blank" rel="noopener noreferrer">', $html );
+		$this->assertSame( 5, substr_count( $html, '&#11088;' ) );
+		$this->assertStringEndsWith( '<span>Rate Enable Media Replace</span></a></div>', $html );
+		$this->assertSame( 1, substr_count( $html, '<a ' ) );
+	}
+
+	public function test_review_line_links_to_the_review_form_and_names_the_stars_for_screen_readers() {
+		$html = UIHelper::getInstance()->getReviewLine();
+
+		$this->assertStringStartsWith( '<p class="emr-success-review">Happy with Enable Media Replace? <a class="emr-review-link" href="https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post" target="_blank" rel="noopener noreferrer">Leave us a ', $html );
+		$this->assertSame( 5, substr_count( $html, '&#11088;' ) );
+		$this->assertStringContainsString( '</span><span class="screen-reader-text">five-star</span> review</a>, it helps us a lot!</p>', $html );
+		$this->assertSame( 1, substr_count( $html, '<a ' ) );
+	}
 }

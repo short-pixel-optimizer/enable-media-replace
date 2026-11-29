@@ -479,4 +479,27 @@ class BulkViewControllerTest extends WP_UnitTestCase {
 			$this->assertSame( BulkViewController::ERROR_UPLOAD_PERMISSION, $controller->code );
 		}
 	}
+
+	public function test_the_header_has_one_rate_us_button_after_the_title() {
+		$html = $this->render();
+
+		$this->assertMatchesRegularExpression( '~<header class="emr-page-header">\s*<h1>Enable Media Replace - Bulk Enhance</h1>\s*<a class="emr-rate-us" href="https://wordpress\.org/support/plugin/enable-media-replace/reviews/\?filter=5#new-post" target="_blank"~', $html );
+		$this->assertSame( 1, substr_count( $html, 'class="emr-rate-us"' ) );
+	}
+
+	public function test_the_review_area_closes_the_dashboard_and_the_finished_panel_only() {
+		$html = $this->render();
+
+		$this->assertSame( 2, substr_count( $html, '<div class="emr-bulk-review">' ) );
+		$with_area = array();
+		foreach ( explode( '<section ', $html ) as $section ) {
+			if ( 1 !== preg_match( '~^class="[^"]*" data-panel="([a-z]+)"~', $section, $panel ) ) {
+				continue;
+			}
+			if ( 1 === preg_match( '~<div class="emr-bulk-review">.*</a></div>\s*</section>~s', $section ) ) {
+				$with_area[] = $panel[1];
+			}
+		}
+		$this->assertSame( array( 'dashboard', 'finished' ), $with_area, 'The last element of exactly these two panels.' );
+	}
 }

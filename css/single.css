@@ -1,7 +1,9 @@
 .emr-page-header {
   background: #fff;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 0 16px;
   margin-block: -10px 10px;
   margin-inline: -22px -20px;
   padding: 8px 24px;
@@ -13,6 +15,38 @@
   font-size: 23px;
   font-weight: 600;
   line-height: 50px;
+}
+
+.emr-rate-us {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 4px;
+  margin-inline-start: auto;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #1ABDCA;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.1s ease-in-out;
+}
+.emr-rate-us:hover, .emr-rate-us:focus {
+  background: rgb(19.742002064%, 84.5046439628%, 89.6697626419%);
+  color: #fff;
+}
+.emr-rate-us:focus {
+  box-shadow: none;
+  outline: 2px solid #116C7E;
+  outline-offset: 2px;
+}
+
+.emr-stars {
+  font-size: 13px;
+  letter-spacing: 1px;
+  white-space: nowrap;
 }
 
 @media (max-width: 782px) {

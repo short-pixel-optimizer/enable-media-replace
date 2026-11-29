@@ -26,6 +26,7 @@ if (! defined('ABSPATH')) {
 <div class="wrap emr-bulk-wrapper">
 	<header class="emr-page-header">
 		<h1><?php esc_html_e('Enable Media Replace - Bulk Enhance', 'enable-media-replace'); ?></h1>
+		<?php echo \emr()->uiHelper()->getRateUsButton(); // Escaped in UIHelper. ?>
 	</header>
 	<hr class="wp-header-end">
 	<?php \emr()->promoBanner()->render(); // The Black Friday banner, when its campaign runs. ?>

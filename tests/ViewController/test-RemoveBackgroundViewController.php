@@ -756,4 +756,13 @@ class RemoveBackgroundViewControllerTest extends WP_UnitTestCase {
 		);
 		clean_post_cache( $id );
 	}
+
+	public function test_the_header_bar_has_one_rate_us_button_after_the_title() {
+		$id = $this->upload();
+
+		list( , $output ) = $this->load( $id );
+
+		$this->assertMatchesRegularExpression( '~<header class="emr-page-header">\s*<h1>Enable Media Replace - Remove background</h1>\s*<a class="emr-rate-us" href="https://wordpress\.org/support/plugin/enable-media-replace/reviews/\?filter=5#new-post" target="_blank"~', $output );
+		$this->assertSame( 1, substr_count( $output, 'class="emr-rate-us"' ) );
+	}
 }

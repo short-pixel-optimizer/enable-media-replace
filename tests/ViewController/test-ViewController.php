@@ -594,4 +594,22 @@ class ViewControllerTest extends WP_UnitTestCase {
 		$this->assertGreaterThan( $link, $footer );
 		$this->assertStringContainsString( '</html>', $output );
 	}
+
+	public function test_success_view_has_the_rate_us_button_and_the_review_line_above_the_countdown() {
+		$this->admin_context();
+		$controller                      = new EMR_TestViewController();
+		$controller->getView()->postUrl = 'https://example.org/wp-admin/post.php?action=edit&post=7&emr_replaced=1';
+
+		$output = $this->capture(
+			function () use ( $controller ) {
+				$controller->renderView( 'success', false );
+			}
+		);
+
+		$this->assertMatchesRegularExpression( '~<header class="emr-page-header">\s*<h1>Enable Media Replace</h1>\s*<a class="emr-rate-us" ~', $output );
+		$this->assertSame( 1, substr_count( $output, 'class="emr-rate-us"' ) );
+		$this->assertSame( 1, substr_count( $output, '<p class="emr-success-review">' ) );
+		$this->assertSame( 2, substr_count( $output, 'href="https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post"' ), 'The button and the line.' );
+		$this->assertLessThan( strpos( $output, 'id="redirect_counter"' ), strpos( $output, '<p class="emr-success-review">' ), 'The review line comes before the countdown.' );
+	}
 }

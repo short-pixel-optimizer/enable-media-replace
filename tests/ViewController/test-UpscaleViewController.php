@@ -680,4 +680,13 @@ class UpscaleViewControllerTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'action=media_replace', $view->emrUrl );
 		$this->assertStringNotContainsString( 'emr_prepare_upscale', $view->postUrl, 'The success screen returns to the edit screen, not to the upscale screen.' );
 	}
+
+	public function test_the_header_bar_has_one_rate_us_button_after_the_title() {
+		$id = $this->upload();
+
+		list( , $output ) = $this->load( $id );
+
+		$this->assertMatchesRegularExpression( '~<header class="emr-page-header">\s*<h1>Enable Media Replace - Upscale image</h1>\s*<a class="emr-rate-us" href="https://wordpress\.org/support/plugin/enable-media-replace/reviews/\?filter=5#new-post" target="_blank"~', $output );
+		$this->assertSame( 1, substr_count( $output, 'class="emr-rate-us"' ) );
+	}
 }

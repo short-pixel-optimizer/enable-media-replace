@@ -1,10 +1,15 @@
 // White header bar at the top of every EMR screen (SPIO's elements/_header.scss).
 // The first child of the `.wrap`; the negative margins stretch it over the
 // content area. Logical properties keep it right in RTL.
+@use "sass:color";
+@use 'emr-colors' as *;
+
 .emr-page-header {
 	background: #fff;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
+	gap: 0 16px;
 	margin-block: -10px 10px;
 	margin-inline: -22px -20px;
 	padding: 8px 24px;
@@ -17,6 +22,44 @@
 		font-weight: 600;
 		line-height: 50px;
 	}
+}
+
+// The "Rate Us!" button at the end of the bar (SPIO's `.header-button`,
+// elements/_mixins.scss shortpixel-button), with five stars.
+.emr-rate-us {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-block: 4px;
+	margin-inline-start: auto;
+	padding: 10px 12px;
+	border-radius: 6px;
+	background: $blue_default;
+	color: #fff;
+	font-weight: 700;
+	line-height: 1.4;
+	text-decoration: none;
+	white-space: nowrap;
+	transition: background .1s ease-in-out;
+
+	&:hover,
+	&:focus {
+		background: color.adjust($blue_default, $lightness: 10%);
+		color: #fff;
+	}
+
+	&:focus {
+		box-shadow: none;
+		outline: 2px solid $blue_dark;
+		outline-offset: 2px;
+	}
+}
+
+// The five stars of the review button and links (UIHelper::getReviewStars()).
+.emr-stars {
+	font-size: 13px;
+	letter-spacing: 1px;
+	white-space: nowrap;
 }
 
 @media (max-width: 782px) {

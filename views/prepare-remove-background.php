@@ -90,6 +90,7 @@ $email_body = sprintf(__('Hello! %s This is a report of a background removal tha
 <div class="wrap emr_upload_form" id="remove-background-form">
 	<header class="emr-page-header">
 		<h1><?php esc_html_e('Enable Media Replace - Remove background', 'enable-media-replace'); ?></h1>
+		<?php echo \emr()->uiHelper()->getRateUsButton(); // Escaped in UIHelper. ?>
 	</header>
 	<hr class="wp-header-end">
 	<?php \emr()->promoBanner()->render(); // The Black Friday banner, when its campaign runs. ?>
