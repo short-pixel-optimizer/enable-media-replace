@@ -437,9 +437,9 @@
   gap: 20px;
 }
 .emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder {
-  width: 100% !important;
+  width: 100%;
   max-width: none;
-  height: 440px !important;
+  height: 440px;
   margin: 0;
 }
 .emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder img {
@@ -456,7 +456,7 @@
     grid-template-columns: 1fr;
   }
   .emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder {
-    height: 320px !important;
+    height: 320px;
   }
 }
 

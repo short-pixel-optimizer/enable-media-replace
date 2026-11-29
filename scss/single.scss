@@ -41,16 +41,15 @@
 
 // Previews: larger panes on the replace screen too (the remove background
 // and upscale screens size them in remove_background.scss).
-// !important: the panes carry an inline width / height from UIHelper.
 .emr_upload_form:not(#remove-background-form) .image_chooser .image_previews {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
 	gap: 20px;
 
 	.image_placeholder {
-		width: 100% !important;
+		width: 100%;
 		max-width: none;
-		height: 440px !important;
+		height: 440px;
 		margin: 0;
 
 		img {
@@ -67,7 +66,7 @@
 	@media (max-width: 720px) {
 		grid-template-columns: 1fr;
 
-		.image_placeholder { height: 320px !important; }
+		.image_placeholder { height: 320px; }
 	}
 }
 

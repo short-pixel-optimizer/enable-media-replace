@@ -469,8 +469,6 @@ class UIHelper
 				$is_document = false;
 
 				$defaults = array(
-						'width' => $this->preview_width,
-						'height' => $this->preview_height,
 						'is_image' => false,
 						'is_document' => $is_document,
 						'is_upload' => false,
@@ -527,8 +525,6 @@ class UIHelper
         esc_url($url), $image_width, $image_height, esc_url($full ? $full : $url) );
 
 			$defaults = array(
-				'width' => $width,
-				'height' => $height,
 				'image' => $image,
 				'mime_type' => $mime_type,
 				'is_upload' => false,
@@ -542,8 +538,7 @@ class UIHelper
 	}
 
   /**
-   * Returns an error placeholder (non-image box with the 'dashicons-no' icon)
-   * at the current preview size.
+   * Returns an error placeholder (non-image box with the 'dashicons-no' icon).
    *
    * @param int $attach_id Unused; views pass -1.
    * @return string HTML.
@@ -551,8 +546,6 @@ class UIHelper
   public function getPreviewError($attach_id)
   {
     $args = array(
-      'width' => $this->preview_width,
-      'height' => $this->preview_height,
       'icon' => 'dashicons-no',
       'is_image' => false,
     );
@@ -561,7 +554,7 @@ class UIHelper
   }
 
   /**
-   * Returns a document placeholder (300 x 300, non-image) for a file.
+   * Returns a document placeholder (non-image) for a file.
    *
    * The text layer shows the file name when $attach_id > 0, and the box
    * carries the file's MIME type (falling back to the post MIME type when
@@ -591,8 +584,6 @@ class UIHelper
 		}
 
     $defaults = array(
-      'width' => 300,
-      'height' => 300,
       'is_image' => false,
       'is_document' => true,
 			'is_upload' => false,
@@ -642,7 +633,9 @@ class UIHelper
   /**
    * Renders a preview box.
    *
-   * The box is a div.image_placeholder sized to at least 150 x 150 pixels.
+   * The box is a div.image_placeholder without a size of its own: the
+   * stylesheets of the screens size the panes (scss/single.scss,
+   * scss/remove_background.scss), and no inline style is printed.
    * Classes: 'is_image' or 'not_image', plus 'is_document' and
    * 'upload-file-action' when those flags are set. With `is_upload` strictly
    * true it contains the "New" title, the `userfile` file input and the
@@ -653,8 +646,6 @@ class UIHelper
    * formatted file size.
    *
    * @param array $args {
-   *     @type int|float   $width        Box width; default 150, minimum 150.
-   *     @type int|float   $height       Box height; default 150, minimum 150.
    *     @type string      $image        HTML of the image; default ''.
    *     @type string      $icon         Dashicons class; default 'dashicons-media-document'.
    *     @type string      $layer        Text layer; default "full_width x full_height".
@@ -675,8 +666,6 @@ class UIHelper
   public function getPlaceHolder($args)
   {
     $defaults = array(
-        'width' => 150,
-        'height' => 150,
         'image' => '',
         'icon' => 'dashicons-media-document',
         'layer' =>  $this->full_width . ' x ' . $this->full_height,
@@ -692,14 +681,6 @@ class UIHelper
     );
 
     $args = wp_parse_args($args, $defaults);
-
-    $w = $args['width'];
-    $h = $args['height'];
-
-    if ($w < 150)   // minimum
-      $w = 150;
-    if ($h < 150)
-      $h = 150;
 
     $icon = $args['icon'];
 
@@ -738,7 +719,7 @@ class UIHelper
 			$background_remove_ui = $this->getUpscaleUI();
 		}
 
-    $output = "<div class='image_placeholder $placeholder_class' $filetype style='width:" . $w . "px; height:". $h ."px'> ";
+    $output = "<div class='image_placeholder $placeholder_class' $filetype> ";
 		if (true === $args['is_upload'])
 		{
 			$output .= "<span class='upload-title'>" . __('New', 'enable-media-replace') . "</span>";

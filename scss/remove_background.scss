@@ -13,12 +13,11 @@
 				gap: 20px;
 				align-items: stretch;
 		}
-		// !important: the placeholder gets an inline width / height.
 		.image_placeholder
 		{
-				width: 100% !important;
+				width: 100%;
 				max-width: none !important;
-				height: 520px !important; // Large enough to judge the edges; js/emr-magnifier.js zooms further.
+				height: 520px; // Large enough to judge the edges; js/emr-magnifier.js zooms further.
 				min-height: 280px;
 				margin: 0 !important;
 				padding: 38px 14px 38px;
@@ -104,7 +103,7 @@
 					grid-template-columns: 1fr;
 				}
 				.image_placeholder {
-					height: 360px !important;
+					height: 360px;
 				}
 		}
 
