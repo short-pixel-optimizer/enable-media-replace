@@ -389,4 +389,42 @@ test.describe('Replace: upload prefilter', () => {
 		const stored = (await fetchBytes(request, `${after.url}?t=${Date.now()}`)).body.toString();
 		expect(stored).toContain('fill="#2a7"');
 	});
+
+	test('a chosen file smaller than the pane is centered in it at its own size, under the title', async ({ page, emr }) => {
+		const screen = new ReplaceScreen(page);
+		await screen.goto(emr.seed.attachment_id);
+		// 321 x 123, smaller than the pane in both directions.
+		await screen.chooseFile(fixtureFile('test-vector.svg'));
+
+		const pane = screen.uploadPreview;
+		const image = pane.locator('img');
+		await expect
+			.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 321), { message: 'the chosen file renders' })
+			.toBe(true);
+		await expect(pane).toHaveClass(/is_image/);
+		// The stylesheet places it; the script sets no inline size or position.
+		expect(await image.getAttribute('style')).toBeNull();
+
+		const box = await pane.evaluate((el) => {
+			const p = el.getBoundingClientRect();
+			const i = el.querySelector('img')!.getBoundingClientRect();
+			return {
+				width: i.width,
+				height: i.height,
+				dx: i.left + i.width / 2 - (p.left + p.width / 2),
+				dy: i.top + i.height / 2 - (p.top + p.height / 2),
+			};
+		});
+		expect(box.width).toBe(321);
+		expect(box.height).toBe(123);
+		expect(Math.abs(box.dx), 'centered horizontally').toBeLessThanOrEqual(1);
+		expect(Math.abs(box.dy), 'centered vertically').toBeLessThanOrEqual(1);
+
+		// The title and the size stay readable; the invitation text gives way to the image.
+		await expect(pane.locator('.upload-title')).toBeVisible();
+		await expect(pane.locator('.textlayer')).toHaveText('321 x 123');
+		await expect(pane.locator('.drag-and-drop-title span')).toBeHidden();
+		// The pane still opens the file dialog.
+		await expect(pane.locator('.drag-and-drop-title')).toBeVisible();
+	});
 });

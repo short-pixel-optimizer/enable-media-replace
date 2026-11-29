@@ -83,7 +83,8 @@ jQuery(document).ready(function ($) {
 					 preview.find('.textlayer').text(emrObject.strings.dimensions.replace('%1$s', img.naturalWidth).replace('%2$s', img.naturalHeight));
 				 };
          img.src = response.image;
-				 img.setAttribute('style', 'height: inherit;');
+				 // No inline size: css/remove_background.css shows the result at its own
+				 // size, scaled down when it is larger than the pane, like the current image.
 
 				 preview.prepend(img);
 				// preview.removeClass('not_image');

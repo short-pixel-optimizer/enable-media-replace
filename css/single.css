@@ -460,6 +460,10 @@
   }
 }
 
+.image_previews .image_placeholder.upload-file-action.is_image .drag-and-drop-title span {
+  display: none;
+}
+
 .emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder.is_image .upload-title {
   width: auto;
   left: auto;

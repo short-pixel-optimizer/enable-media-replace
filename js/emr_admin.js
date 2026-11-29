@@ -196,7 +196,8 @@
             if (height == 0)
               height = img.height;
 
-					img.setAttribute('style', 'z-index:2; position: relative; max-width:100%; max-height: 100%; width: ' + width + 'px; height: ' + height + 'px;');
+					// No inline size or position: css/single.css centers the image in the
+					// pane at its own size and scales it down when it is larger.
 
               self.updateTextLayer(preview, width + ' x ' + height);
               self.updateFileSize(preview, file);

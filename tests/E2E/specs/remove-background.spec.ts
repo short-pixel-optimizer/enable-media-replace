@@ -363,4 +363,36 @@ test.describe('Remove background: feature off', () => {
 		await expect(page.locator('body')).toContainText('Something went wrong loading page, please try again');
 		await expect(new RemoveBackgroundScreen(page).form).toHaveCount(0);
 	});
+
+	test('a result smaller than the pane is shown at its own size, not enlarged', async ({ page, emr }) => {
+		const screen = new RemoveBackgroundScreen(page);
+		await screen.goto(emr.seed.attachment_id);
+
+		const answer = await preview(page, screen);
+		expect(answer.success).toBe(true);
+		await expect
+			.poll(() => screen.resultImage.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 50), {
+				message: 'the result image (test-image.jpg, 50x50) renders',
+			})
+			.toBe(true);
+		// The stylesheet sizes it; the script sets no inline height.
+		expect(await screen.resultImage.getAttribute('style')).toBeNull();
+
+		const box = await screen.resultPreview.evaluate((el) => {
+			const p = el.getBoundingClientRect();
+			const img = el.querySelector('img') as HTMLImageElement;
+			const i = img.getBoundingClientRect();
+			return {
+				width: i.width,
+				height: i.height,
+				naturalHeight: img.naturalHeight,
+				dx: i.left + i.width / 2 - (p.left + p.width / 2),
+				dy: i.top + i.height / 2 - (p.top + p.height / 2),
+			};
+		});
+		expect(box.width).toBe(50);
+		expect(box.height).toBe(box.naturalHeight);
+		expect(Math.abs(box.dx), 'centered horizontally').toBeLessThanOrEqual(1);
+		expect(Math.abs(box.dy), 'centered vertically').toBeLessThanOrEqual(1);
+	});
 });

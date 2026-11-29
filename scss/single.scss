@@ -71,6 +71,12 @@
 	}
 }
 
+// A chosen image takes the place of the invitation text in the "New" pane;
+// the layer itself stays, so a click still opens the file dialog.
+.image_previews .image_placeholder.upload-file-action.is_image .drag-and-drop-title span {
+	display: none;
+}
+
 // Replace screen: the image size on the title line, next to "Current" /
 // "New", as on the upscale screen (remove_background.scss), not over the image.
 .emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder.is_image {
