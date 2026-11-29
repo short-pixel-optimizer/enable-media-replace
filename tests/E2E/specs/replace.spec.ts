@@ -455,8 +455,8 @@ test.describe('Replace: upload prefilter', () => {
 		await expect(screen.uploadPreview.locator('.textlayer')).toHaveText('320 x 240');
 		await expect(screen.uploadPreview.locator('.textlayer')).toHaveCSS('opacity', '1');
 
-		// Only the preview panes still carry an inline size, from UIHelper::getPlaceHolder().
+		// Nothing on the screen carries an inline style, the preview panes included.
 		const styled = await page.locator('.emr_upload_form [style]').evaluateAll((els) => els.map((el) => el.className));
-		expect(styled.filter((name) => !/\bimage_placeholder\b/.test(name))).toEqual([]);
+		expect(styled).toEqual([]);
 	});
 });

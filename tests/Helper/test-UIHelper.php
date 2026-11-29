@@ -636,7 +636,7 @@ class UIHelperTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( "<span class='upload-title'>Current</span>", $html );
 		$this->assertStringContainsString( "<div class='image_size'>2 KB</div>", $html );
 		$this->assertStringContainsString( "width='150' height='150'", $html, 'The 50x50 image is raised to 150.' );
-		$this->assertStringContainsString( 'width:150px; height:150px', $html );
+		$this->assertStringNotContainsString( 'style=', $html, 'The pane and the image carry no inline style.' );
 		$this->assertSame( 50, $this->prop( $helper, 'preview_width' ), 'The stored preview size is the unscaled one.' );
 		$this->assertSame( 50, $this->prop( $helper, 'preview_height' ) );
 	}
@@ -648,7 +648,7 @@ class UIHelperTest extends WP_UnitTestCase {
 		$html = $helper->getPreviewImage( $id, $this->file_of( $id ) );
 
 		$this->assertStringContainsString( "width='1024' height='768'", $html );
-		$this->assertStringContainsString( 'width:1024px; height:768px', $html );
+		$this->assertStringNotContainsString( 'style=', $html );
 		$this->assertSame( 1024.0, $this->prop( $helper, 'preview_width' ) );
 		$this->assertSame( 768.0, $this->prop( $helper, 'preview_height' ) );
 	}
@@ -703,7 +703,7 @@ class UIHelperTest extends WP_UnitTestCase {
 
 		$html = UIHelper::getInstance()->getPreviewImage( -1, $file );
 
-		$this->assertMatchesRegularExpression( "/<div class='image_placeholder not_image\s*'\s+style=/", $html );
+		$this->assertMatchesRegularExpression( "/<div class='image_placeholder not_image\s*'\s*>/", $html );
 		$this->assertStringContainsString( "<div class='dashicons '>", $html );
 		$this->assertStringNotContainsString( '<img', $html );
 		$this->assertStringNotContainsString( 'data-filetype', $html );
@@ -734,7 +734,7 @@ class UIHelperTest extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'is_document', $html );
 		$this->assertStringContainsString( 'data-filetype="application/pdf"', $html );
-		$this->assertStringContainsString( 'width:300px; height:300px', $html );
+		$this->assertStringNotContainsString( 'style=', $html );
 		$this->assertStringContainsString( 'dashicons-media-document', $html );
 	}
 
@@ -747,7 +747,7 @@ class UIHelperTest extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'not_image', $html );
 		$this->assertStringContainsString( "<div class='dashicons dashicons-no'>", $html );
-		$this->assertStringContainsString( 'width:300px; height:150px', $html );
+		$this->assertStringNotContainsString( 'style=', $html, 'The stored preview size is not printed on the pane.' );
 	}
 
 	public function test_get_preview_file_shows_name_mime_and_size() {
@@ -762,7 +762,7 @@ class UIHelperTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'data-filetype="image/jpeg"', $html );
 		$this->assertStringContainsString( "<span class='textlayer'>" . $file->getFileName() . '</span>', $html );
 		$this->assertStringContainsString( "<div class='image_size'>2 KB</div>", $html );
-		$this->assertStringContainsString( 'width:300px; height:300px', $html );
+		$this->assertStringNotContainsString( 'style=', $html );
 	}
 
 	public function test_get_preview_file_falls_back_to_the_post_mime_type() {
@@ -801,7 +801,7 @@ class UIHelperTest extends WP_UnitTestCase {
 		$html = UIHelper::getInstance()->getPlaceHolder( array() );
 
 		$this->assertIsString( $html );
-		$this->assertMatchesRegularExpression( "/^<div class='image_placeholder is_image\s*'\s+style='width:150px; height:150px'>/", $html );
+		$this->assertMatchesRegularExpression( "/^<div class='image_placeholder is_image\s*'\s*>/", $html );
 		$this->assertStringContainsString( "<span class='upload-title'>Current</span>", $html );
 		$this->assertStringContainsString( "<div class='dashicons dashicons-media-document'>", $html );
 		$this->assertStringContainsString( "<div class='image_size'></div>", $html );
@@ -811,11 +811,15 @@ class UIHelperTest extends WP_UnitTestCase {
 		$this->assertStringEndsWith( '</div>', $html );
 	}
 
-	public function test_placeholder_enforces_a_minimum_of_150_pixels() {
+	public function test_placeholder_prints_no_inline_size_whatever_width_and_height_are_passed() {
 		$helper = UIHelper::getInstance();
 
-		$this->assertStringContainsString( 'width:150px; height:150px', $helper->getPlaceHolder( array( 'width' => 10, 'height' => 149 ) ) );
-		$this->assertStringContainsString( 'width:400px; height:151px', $helper->getPlaceHolder( array( 'width' => 400, 'height' => 151 ) ) );
+		foreach ( array( array(), array( 'width' => 10, 'height' => 149 ), array( 'width' => 400, 'height' => 151 ) ) as $args ) {
+			$html = $helper->getPlaceHolder( $args );
+			$this->assertMatchesRegularExpression( "/^<div class='image_placeholder is_image\s*'\s*>/", $html );
+			$this->assertStringNotContainsString( 'style=', $html );
+			$this->assertStringNotContainsString( 'px', $html, 'The stylesheets size the pane.' );
+		}
 	}
 
 	public function test_placeholder_classes_follow_the_flags() {
