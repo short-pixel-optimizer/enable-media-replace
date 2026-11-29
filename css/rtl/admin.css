@@ -1428,8 +1428,8 @@
   border-radius: 6px;
   font-weight: 600;
   padding: 0 18px;
-  height: 36px !important;
-  min-height: 36px !important;
+  height: 36px;
+  min-height: 36px;
   line-height: 34px;
   min-width: 110px;
   text-align: center;
@@ -1441,10 +1441,10 @@
 .emr_upload_form a.button,
 .emr_upload_form button.button,
 .emr_upload_form button.button-primary {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  line-height: 1 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
 }
 .emr_upload_form .button-primary,
 .emr_upload_form input[type=submit].button-primary {
