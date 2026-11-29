@@ -290,6 +290,14 @@ class UploadViewController extends \EnableMediaReplace\ViewController
 	 * `$new_filetype` is computed but unused, and the comment after the return is
 	 * unreachable.
 	 *
+	 * @todo The replace form sends no `media-form` nonce: its only `_wpnonce` is the one in
+	 *       the form URL, for the action `media_replace`. A prefilter callback that verifies
+	 *       core's upload nonce (SVG Support: `wp_verify_nonce($_REQUEST['_wpnonce'],
+	 *       'media-form')`) therefore refuses every replace of its file type, and the screen
+	 *       shows the generic ERROR_UPDATE_FAILED text instead of the callback's message.
+	 *       Suggested fix: post a `media-form` nonce as `_wpnonce` with the replace form, as
+	 *       core's upload form does, and show the prefilter's own error message.
+	 *
 	 * @hook filter wp_handle_upload_prefilter
 	 * @return array{0: string, 1: string} Temporary file path and original file name. On
 	 *                                      errors viewError() ends the request instead.
