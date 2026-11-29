@@ -103,7 +103,7 @@
 		font-size: 12px;
 		line-height: 1;
 		white-space: nowrap;
-		opacity: 1 !important; // js/emr_admin.js fades it with an inline opacity.
+		opacity: 1;
 
 		&:empty { display: none; }
 	}
@@ -193,4 +193,35 @@
 		background: $blue_background;
 		border-radius: 4px;
 	}
+}
+
+// States the scripts switch with a class or the `hidden` attribute, never with
+// an inline style. They live here, not in admin.scss or
+// remove_background.scss: this stylesheet carries the plugin version (no stale
+// copy after an update) and is the same file for RTL.
+
+// Upload errors and warnings of the replace screen (js/emr_admin.js): the
+// view prints them with `hidden`, admin.css keeps them at display: none.
+.emr_upload_form .form-error:not([hidden]),
+.emr_upload_form .form-warning:not([hidden]) {
+	display: block;
+}
+
+// The custom date fields, shown with the "Set a custom date" option. The
+// space stays reserved while they are hidden, so the options do not jump.
+.emr_upload_form .options.wrapper .custom_date.is-visible {
+	visibility: visible;
+	opacity: 1;
+}
+
+// A preview pane's text layer (image size or file name) while it has no text.
+// The selector matches the weight of admin.css's rule for a document's layer.
+.emr_upload_form .image_chooser.wrapper .image_previews .image_placeholder .textlayer:empty {
+	display: none;
+}
+
+// The "Removing background…" / "Upscaling…" overlay of the result pane
+// while a preview is requested (js/remove_bg.js).
+#remove-background-form .overlay.is-active {
+	visibility: visible;
 }

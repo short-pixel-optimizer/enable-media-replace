@@ -486,7 +486,7 @@
   font-size: 12px;
   line-height: 1;
   white-space: nowrap;
-  opacity: 1 !important;
+  opacity: 1;
 }
 .emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder.is_image .textlayer:empty {
   display: none;
@@ -565,6 +565,24 @@
   border-inline-start: 4px solid #1ABDCA;
   background: #F4FBFC;
   border-radius: 4px;
+}
+
+.emr_upload_form .form-error:not([hidden]),
+.emr_upload_form .form-warning:not([hidden]) {
+  display: block;
+}
+
+.emr_upload_form .options.wrapper .custom_date.is-visible {
+  visibility: visible;
+  opacity: 1;
+}
+
+.emr_upload_form .image_chooser.wrapper .image_previews .image_placeholder .textlayer:empty {
+  display: none;
+}
+
+#remove-background-form .overlay.is-active {
+  visibility: visible;
 }
 
 /*# sourceMappingURL=single.css.map */

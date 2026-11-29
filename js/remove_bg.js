@@ -59,7 +59,7 @@ jQuery(document).ready(function ($) {
         $('#emr_preview_button').attr('disabled', 'disabled');
 				$('h1.response').remove();
 				$('#emr-bg-notice').prop('hidden', true).find('p').empty();
-        $('#overlay').css('visibility', 'visible');
+        $('#overlay').addClass('is-active'); // Shown by css/single.css.
 				var preview = $('.image_placeholder').last();
 				preview.find('img').remove();
 				preview.find('.textlayer').text('');
@@ -72,7 +72,7 @@ jQuery(document).ready(function ($) {
         if (response.success) {
 
 
-					$('#overlay').css('visibility', 'hidden');
+					$('#overlay').removeClass('is-active');
 					preview.find('img').remove();
 		      preview.removeClass('is_image not_image is_document');
 
@@ -115,7 +115,7 @@ jQuery(document).ready(function ($) {
      //     initComparisons();
         }else{
 
-          $('#overlay').css('visibility', 'hidden');
+          $('#overlay').removeClass('is-active');
           if (response.plan_expired || response.quota_exceeded) {
             // Leave the preview empty; surface the message as a dismissible notice instead.
             // The text and the link come from PHP: message_html is escaped there (Api::addNoticeHtml()).

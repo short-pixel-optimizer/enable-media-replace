@@ -168,4 +168,29 @@ test.describe('Replace: date modes', () => {
 		await screen.customDateShortcut('Now').click();
 		await expect(screen.customDateFormatted).toHaveValue(mysqlDate(new Date(), SITE_TZ).slice(0, 10));
 	});
+
+	test('the custom date fields show and hide by a class, keep their space, and get no inline style', async ({ page, emr }) => {
+		const screen = new ReplaceScreen(page);
+		await screen.goto(emr.seed.attachment_id);
+		const fields = page.locator('.custom_date');
+		await expect(fields).toHaveCount(1);
+		// In page coordinates: checking a radio scrolls the viewport.
+		const below = () => page.locator('#submit').evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+
+		await screen.timestamp(2).check();
+		await expect(screen.customDate).toBeHidden();
+		await expect(fields).not.toHaveClass(/is-visible/);
+		const topWhileHidden = await below();
+
+		await screen.timestamp(3).check();
+		await expect(screen.customDate).toBeVisible();
+		await expect(fields).toHaveClass(/is-visible/);
+		await expect(fields).toHaveCSS('opacity', '1');
+		expect(await fields.getAttribute('style')).toBeNull();
+		expect(await below(), 'the space of the fields is reserved: nothing below moves').toBe(topWhileHidden);
+
+		await screen.timestamp(1).check();
+		await expect(screen.customDate).toBeHidden();
+		expect(await fields.getAttribute('style')).toBeNull();
+	});
 });

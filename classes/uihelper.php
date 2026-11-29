@@ -523,7 +523,7 @@ class UIHelper
 
 			// data-zoom-src: the full-size file, for the hover magnifier (js/emr-magnifier.js).
 			$full = wp_get_attachment_image_url($attach_id, 'full');
-			$image = sprintf("<img src='%s' width='%d' height='%d' class='image' data-zoom-src='%s' style='max-width:100%%; max-height: 100%%;' />",
+			$image = sprintf("<img src='%s' width='%d' height='%d' class='image' data-zoom-src='%s' />",
         esc_url($url), $image_width, $image_height, esc_url($full ? $full : $url) );
 
 			$defaults = array(

@@ -134,14 +134,14 @@ $uiHelper = emr()->uiHelper();
 		</p>
 
     <p><?php printf(__('Maximum file size: <strong>%s</strong>','enable-media-replace'), size_format(wp_max_upload_size() ) ) ?></p>
-    <div class='form-error filesize'><p><?php printf(__('%s exceeds the maximum upload size for this site.', 'enable-media-replace'), '<span class="fn"></span>'); ?></p>
+    <div class='form-error filesize' hidden><p><?php printf(__('%s exceeds the maximum upload size for this site.', 'enable-media-replace'), '<span class="fn"></span>'); ?></p>
     </div>
 
-    <div class='form-warning filetype'><p><?php printf(__('The replacement file does not have the same file type. This can lead to unexpected issues ( %s )', 'enable-media-replace'), '<span class="source_type"></span> - <span class="target_type"></span>'); ?>
+    <div class='form-warning filetype' hidden><p><?php printf(__('The replacement file does not have the same file type. This can lead to unexpected issues ( %s )', 'enable-media-replace'), '<span class="source_type"></span> - <span class="target_type"></span>'); ?>
 
     </p></div>
 
-    <div class='form-warning mimetype'><p><?php esc_html_e('The replacement file type does not seem to be allowed by WordPress. This can lead to unexpected issues', 'enable-media-replace'); ?></p></div>
+    <div class='form-warning mimetype' hidden><p><?php esc_html_e('The replacement file type does not seem to be allowed by WordPress. This can lead to unexpected issues', 'enable-media-replace'); ?></p></div>
 
     <div class='image_previews'>
 
@@ -199,7 +199,7 @@ $uiHelper = emr()->uiHelper();
             <?php printf( esc_html__("Note: This option requires you to upload a file of the same type (%s) as the file you want to replace. The attachment name will remain the same (%s) regardless of what the file you upload is called. If a CDN is used, remember to clear the cache for this image!", "enable-media-replace"), $sourceFile->getExtension(), $sourceFile->getFileName() ); ?>
         </p>
 
-				<p class='form-warning filetype'><?php _e('If you replace the file with a different filetype, this file might become unreadable and / or cause unexpected issues', 'enable-media-replace'); ?>
+				<p class='form-warning filetype' hidden><?php _e('If you replace the file with a different filetype, this file might become unreadable and / or cause unexpected issues', 'enable-media-replace'); ?>
 				</p>
 
         <?php do_action('emr_after_search_type_options'); ?>

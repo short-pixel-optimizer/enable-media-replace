@@ -395,4 +395,35 @@ test.describe('Remove background: feature off', () => {
 		expect(Math.abs(box.dx), 'centered horizontally').toBeLessThanOrEqual(1);
 		expect(Math.abs(box.dy), 'centered vertically').toBeLessThanOrEqual(1);
 	});
+
+	test('the overlay shows while the preview is requested, by a class and without an inline style', async ({ page, emr }) => {
+		const screen = new RemoveBackgroundScreen(page);
+		await screen.goto(emr.seed.attachment_id);
+		await expect(screen.overlay).toBeHidden();
+
+		// Hold the preview request, so the waiting state can be looked at.
+		let release: () => void = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route('**/admin-ajax.php', async (route) => {
+			if (route.request().postData()?.includes('action=emr_remove_background')) {
+				await held;
+			}
+			await route.continue();
+		});
+
+		const answer = page.waitForResponse(
+			(r) => r.url().includes('admin-ajax.php') && r.request().postData()?.includes('action=emr_remove_background') === true,
+		);
+		await screen.previewButton.click();
+		await expect(screen.overlay).toBeVisible();
+		await expect(screen.overlay).toHaveClass(/is-active/);
+		expect(await screen.overlay.getAttribute('style')).toBeNull();
+
+		release();
+		expect((await answer).status()).toBe(200);
+		await expect(screen.resultImage).toBeVisible();
+		await expect(screen.overlay).toBeHidden();
+		await expect(screen.overlay).not.toHaveClass(/is-active/);
+		expect(await screen.overlay.getAttribute('style')).toBeNull();
+	});
 });

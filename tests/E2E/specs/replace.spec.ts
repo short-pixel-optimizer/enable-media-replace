@@ -427,4 +427,36 @@ test.describe('Replace: upload prefilter', () => {
 		// The pane still opens the file dialog.
 		await expect(pane.locator('.drag-and-drop-title')).toBeVisible();
 	});
+
+	test('the warnings are switched with the hidden attribute and the scripts set no inline style', async ({ page, emr }) => {
+		const screen = new ReplaceScreen(page);
+		await screen.goto(emr.seed.attachment_id);
+
+		// As printed by the view: hidden, before any script decision.
+		const typeWarning = page.locator('div.form-warning.filetype');
+		const mimeWarning = page.locator('.form-warning.mimetype');
+		const sizeError = page.locator('.form-error.filesize');
+		for (const box of [typeWarning, mimeWarning, sizeError]) {
+			await expect(box).toHaveAttribute('hidden', '');
+			await expect(box).toBeHidden();
+		}
+
+		// A jpg replaced by an svg: another type, and one WordPress does not allow.
+		await screen.chooseFile(fixtureFile('test-vector.svg'));
+		await expect(typeWarning).toBeVisible();
+		await expect(mimeWarning).toBeVisible();
+		await expect(typeWarning).not.toHaveAttribute('hidden', '');
+		await expect(sizeError).toBeHidden();
+
+		// A matching file takes the warnings away again.
+		await screen.chooseFile(await emr.generatedFile(320, 240, { name: 'emr-e2e-no-inline.jpg' }));
+		await expect(typeWarning).toBeHidden();
+		await expect(mimeWarning).toBeHidden();
+		await expect(screen.uploadPreview.locator('.textlayer')).toHaveText('320 x 240');
+		await expect(screen.uploadPreview.locator('.textlayer')).toHaveCSS('opacity', '1');
+
+		// Only the preview panes still carry an inline size, from UIHelper::getPlaceHolder().
+		const styled = await page.locator('.emr_upload_form [style]').evaluateAll((els) => els.map((el) => el.className));
+		expect(styled.filter((name) => !/\bimage_placeholder\b/.test(name))).toEqual([]);
+	});
 });

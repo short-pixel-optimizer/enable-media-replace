@@ -122,15 +122,13 @@
     this.showCustomDate = function()
     {
         document.querySelectorAll('.custom_date').forEach(function(element) {
-          element.style.visibility = 'visible';
-          element.style.opacity = '1';
+          element.classList.add('is-visible'); // Shown by css/single.css.
         });
     }
     this.hideCustomDate = function()
     {
       document.querySelectorAll('.custom_date').forEach(function(element) {
-        element.style.opacity = '0';
-        element.style.visibility = 'hidden';
+        element.classList.remove('is-visible');
       });
     }
     this.handleImage = function(e)
@@ -257,7 +255,7 @@
        }
        return false;
     }
-    // replace the text, check if text is there ( or hide ), and fix the layout.
+    // Replaces the text; css/single.css hides the layer while it is empty.
     this.updateTextLayer = function (preview, newtext)
     {
         let textlayer = preview.querySelector('.textlayer');
@@ -265,15 +263,8 @@
         {
            return false; 
         }
-        textlayer.style.opacity = '0';
         if (newtext !== false)
           textlayer.textContent = newtext;
-
-        if (textlayer.textContent !== '')
-        {
-          textlayer.style.opacity = '0.7';
-        }
-
     }
     this.updateFileSize = function(preview, file)
     {
@@ -315,7 +306,7 @@
     this.toggleErrors = function(toggle)
     {
       document.querySelectorAll('.form-error, .form-warning').forEach(function(element) {
-        element.style.display = 'none';
+        element.hidden = true; // The views render them hidden; css/single.css shows them without the attribute.
       });
     }
     this.checkUpload = function(fileItem)
@@ -341,7 +332,7 @@
     this.errorFileSize = function(fileItem)
     {
       document.querySelector('.form-error.filesize .fn').textContent = fileItem.name;
-      document.querySelector('.form-error.filesize').style.display = 'block';
+      document.querySelector('.form-error.filesize').hidden = false;
     }
     // @todo Only the first .form-warning.filetype is shown (the one above the
     // previews, querySelector). The second one, the paragraph under "Just
@@ -352,11 +343,11 @@
     {
       document.querySelector('.form-warning.filetype .source_type').textContent = source_type;
       document.querySelector('.form-warning.filetype .target_type').textContent = target_type;
-      document.querySelector('.form-warning.filetype').style.display = 'block';
+      document.querySelector('.form-warning.filetype').hidden = false;
     }
     this.warningMimeType = function(fileItem)
     {
-      document.querySelector('.form-warning.mimetype').style.display = 'block';
+      document.querySelector('.form-warning.mimetype').hidden = false;
     }
     this.debug = function(message)
     {
@@ -378,7 +369,6 @@
           if (replace_option == 'replace_and_search')
           {
             locationOption.classList.remove('hidden');
-            locationOption.style.display = '';
           }
         }
     }
