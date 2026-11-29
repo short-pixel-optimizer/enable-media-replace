@@ -489,3 +489,26 @@ used.
   (`assertMatchesRegularExpression`, `assertObjectHasProperty`).
 - Snapshot and restore every option, transient, meta value,
   constant-dependent state and filesystem fixture a test touches.
+
+## Changelog size (5000 words in readme.txt)
+
+The `== Changelog ==` section of `readme.txt` must stay under 5000 words.
+Older entries live in `changelog.txt` in the repository root (a plain list,
+newest first, no header, as in SPIO), and the readme's section ends with the
+`= EARLIER VERSIONS =` entry that links to it.
+
+- **Count before every release, and every time a changelog entry is written
+  or edited**, with the new entry already in place:
+
+  ```bash
+  awk '/^== Changelog ==/{f=1;next} /^== /{f=0} f' readme.txt | wc -w
+  ```
+
+- **Report the count in the hand-off**, never just "under the limit".
+- **Over 5000: say so clearly and stop before the release.** Do not shorten
+  or drop entries on your own. Propose which oldest versions to move, and
+  move them only when the maintainer agrees.
+- **Moving entries:** cut whole version blocks from the bottom of the
+  readme's section (above `= EARLIER VERSIONS =`) and put them at the top of
+  `changelog.txt`, unchanged and in the same order. Check that nothing was
+  lost: the old section equals the new section plus the moved blocks.
