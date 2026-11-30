@@ -866,4 +866,122 @@ class ReplacerTest extends WP_UnitTestCase {
 		$this->assertFalse( $this->callPrivate( $replacer, 'checkIncomplete', array( new stdClass() ) ) );
 		$this->assertFalse( $this->callPrivate( $replacer, 'checkIncomplete', array( 'O:8:"stdClass":0:{}' ) ) );
 	}
+
+	/*
+	 * Escaped strings in serialized data (`S:N:"..."`).
+	 *
+	 * unserialize() decodes the `\XX` escapes of that form into characters,
+	 * and serialize() writes the result back as a plain `s:` string. Bytes
+	 * without `<` or `>`, which kses therefore leaves alone, would come back
+	 * as markup, and the replacer writes post content without kses.
+	 */
+
+	/**
+	 * `\3cimg src=x onerror=alert(1)\3e`: an image tag in the escaped form,
+	 * 28 characters once decoded, and no `<` or `>` in the bytes.
+	 *
+	 * @return string
+	 */
+	private function escapedTag() {
+		$backslash = chr( 92 );
+		return $backslash . '3cimg src=x onerror=alert(1)' . $backslash . '3e';
+	}
+
+	/** `S:28:"<escaped tag>";` */
+	private function escapedElement() {
+		return 'S:28:"' . $this->escapedTag() . '";';
+	}
+
+	public function test_serialized_value_with_an_escaped_string_comes_back_byte_for_byte_even_with_a_matching_url() {
+		$payload = 'a:2:{i:0;' . $this->escapedElement() . 'i:1;s:' . strlen( self::OLD_URL ) . ':"' . self::OLD_URL . '";}';
+
+		$this->assertFalse( strpbrk( $payload, '<>' ), 'Precondition: the stored bytes hold no < or >.' );
+		$this->assertTrue( is_serialized( $payload ), 'Precondition: WordPress takes it for serialized data.' );
+		$decoded = unserialize( $payload, array( 'allowed_classes' => false ) );
+		$this->assertSame( '<img src=x onerror=alert(1)>', $decoded[0], 'Precondition: PHP decodes the escaped string to markup.' );
+		$this->assertStringContainsString( '<img', serialize( $decoded ), 'Precondition: a serialize round trip would write the markup.' );
+
+		foreach ( array( true, false ) as $strict ) {
+			$result = $this->replaceContent( $payload, $strict );
+
+			$this->assertSame( $payload, $result, 'The value is returned as it is, the URL in it included.' );
+			$this->assertFalse( strpbrk( $result, '<>' ) );
+		}
+	}
+
+	/**
+	 * The escaped form in every place PHP accepts it.
+	 *
+	 * @return array[] name => array( serialized value )
+	 */
+	public function escapedStringPlaces() {
+		$url     = 's:' . strlen( self::OLD_URL ) . ':"' . self::OLD_URL . '";';
+		$element = $this->escapedElement();
+		$inner   = 'a:2:{i:0;' . $element . 'i:1;' . $url . '}';
+
+		return array(
+			'a zero-padded length'                      => array( 'a:2:{i:0;S:028:"' . $this->escapedTag() . '";i:1;' . $url . '}' ),
+			'an array key'                              => array( 'a:2:{' . $element . 'i:1;i:1;' . $url . '}' ),
+			'a stdClass property name'                  => array( 'O:8:"stdClass":2:{' . $element . 'i:1;s:1:"u";' . $url . '}' ),
+			'a nested array'                            => array( 'a:2:{i:0;a:1:{i:0;' . $element . '}i:1;' . $url . '}' ),
+			'serialized twice, as saved user meta is'   => array( serialize( $inner ) ),
+			'a serialized string in a serialized array' => array( serialize( array( 'inner' => $inner, 'url' => self::OLD_URL ) ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider escapedStringPlaces
+	 *
+	 * @param string $payload Serialized value holding the escaped tag and OLD_URL.
+	 */
+	public function test_escaped_string_anywhere_in_serialized_data_leaves_the_value_untouched( $payload ) {
+		$this->assertFalse( strpbrk( $payload, '<>' ), 'Precondition: no < or > in the stored bytes.' );
+		$this->assertNotFalse( unserialize( $payload, array( 'allowed_classes' => array( 'stdClass' ) ) ), 'Precondition: PHP accepts the value.' );
+		$this->assertStringContainsString( self::OLD_URL, $payload, 'Precondition: a search URL matches inside.' );
+
+		foreach ( array( true, false ) as $strict ) {
+			$result = $this->replaceContent( $payload, $strict );
+
+			$this->assertSame( $payload, $result );
+			$this->assertFalse( strpbrk( $result, '<>' ) );
+		}
+	}
+
+	/**
+	 * A JSON document is decoded before its strings are walked, so the `S`
+	 * of the token can be written as a JSON escape. The serialized string
+	 * that comes out of the decode holds the token again and is left alone,
+	 * while the URL next to it is replaced.
+	 */
+	public function test_escaped_string_token_hidden_by_a_json_escape_is_still_left_alone() {
+		$inner = 'a:1:{i:0;' . $this->escapedElement() . '}';
+		$json  = wp_json_encode( array( 'inner' => $inner, 'url' => self::OLD_URL ), JSON_UNESCAPED_SLASHES );
+		$json  = str_replace( 'S:28', chr( 92 ) . 'u0053:28', $json );
+
+		$this->assertStringNotContainsString( 'S:28', $json, 'Precondition: the token is not in the stored bytes.' );
+		$this->assertFalse( strpbrk( $json, '<>' ) );
+		$this->assertSame( $inner, json_decode( $json )->inner, 'Precondition: the decode brings the token back.' );
+
+		$result = $this->replaceContent( $json );
+
+		$this->assertFalse( strpbrk( $result, '<>' ) );
+		$decoded = json_decode( $result );
+		$this->assertSame( $inner, $decoded->inner, 'The serialized string is the same inert text.' );
+		$this->assertSame( self::NEW_URL, $decoded->url, 'The URL beside it is replaced.' );
+	}
+
+	/**
+	 * Nothing to replace: the stored bytes come back, also when serialize()
+	 * would spell the same value differently (here a float with a trailing
+	 * zero), so a value without a match is never re-encoded.
+	 */
+	public function test_serialized_value_without_a_match_comes_back_byte_for_byte() {
+		$stored = 'a:2:{i:0;d:1.50;i:1;s:9:"untouched";}';
+
+		$this->assertSame( array( 1.5, 'untouched' ), unserialize( $stored ), 'Precondition: a valid serialized value.' );
+		$this->assertNotSame( $stored, serialize( unserialize( $stored ) ), 'Precondition: serialize() spells it differently.' );
+
+		$this->assertSame( $stored, $this->replaceContent( $stored, true ) );
+		$this->assertSame( $stored, $this->replaceContent( $stored, false ) );
+	}
 }
