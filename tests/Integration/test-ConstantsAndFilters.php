@@ -2,8 +2,9 @@
 /**
  * Isolated integration tests for the plugin's constants.
  *
- * This file is the only member of the `IntegrationIsolated` testsuite. It
- * lives apart from the `Integration` suite because tests that `define()`
+ * This file is the first member of the `IntegrationIsolated` testsuite
+ * (test-RestrictedBasedirReplace.php, which changes a PHP setting for the
+ * rest of the process, follows it and must stay last). It lives apart from the `Integration` suite because tests that `define()`
  * wp-config style constants (such as EMR_CAPABILITY) poison every test that
  * runs after them in the same PHP process. Anything that needs to define a
  * constant belongs here, and nothing here may assume another test ran first.

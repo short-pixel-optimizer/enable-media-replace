@@ -1034,4 +1034,57 @@ class ReplaceFlowTest extends EMR_IntegrationTestCase {
 		$this->assertSame( $this->rawPostField( $id, 'post_modified' ), $fresh->post_modified );
 		$this->assertSame( '<img src="' . wp_get_attachment_url( $id ) . '" />', get_post( $post )->post_content, 'The rewritten post reads fresh without a manual cache clean.' );
 	}
+
+	// ---------------------------------------------------------------------
+	// Escaped strings in serialized post content.
+	// ---------------------------------------------------------------------
+
+	/**
+	 * A Contributor's pending post holds a serialized array with an escaped
+	 * string (`S:N:"\3c...\3e"`, no `<` or `>` in the bytes, so kses keeps
+	 * it) and the path of an image size. An administrator's ordinary
+	 * same-name replace with other dimensions makes the replacer look at
+	 * that post. The content must stay exactly as stored: unserialize()
+	 * would decode the escaped string to markup and the replacer writes post
+	 * content without kses.
+	 */
+	public function test_a_replace_leaves_a_contributors_escaped_serialized_post_content_as_stored() {
+		list( $id, , , , $medium ) = $this->standardImage( 'emr-escaped' );
+		$medium_path = wp_parse_url( $medium, PHP_URL_PATH );
+		$backslash   = chr( 92 );
+		$payload     = 'a:2:{i:0;S:28:"' . $backslash . '3cimg src=x onerror=alert(1)' . $backslash . '3e";i:1;s:' . strlen( $medium_path ) . ':"' . $medium_path . '";}';
+		$this->assertFalse( strpbrk( $payload, '<>' ), 'Precondition: no < or > in the payload.' );
+		$decoded = unserialize( $payload, array( 'allowed_classes' => false ) );
+		$this->assertSame( '<img src=x onerror=alert(1)>', $decoded[0], 'Precondition: PHP decodes the escaped string to markup.' );
+
+		// Saved by the Contributor through the post API, with the content filters of that role.
+		$contributor = self::factory()->user->create( array( 'role' => 'contributor' ) );
+		wp_set_current_user( $contributor );
+		$this->assertFalse( current_user_can( 'unfiltered_html' ), 'Precondition: the author is subject to kses.' );
+		$this->assertNotFalse( has_filter( 'content_save_pre', 'wp_filter_post_kses' ), 'Precondition: kses filters the saved content.' );
+		$post = wp_insert_post(
+			array(
+				'post_status'  => 'pending',
+				'post_title'   => 'escaped',
+				'post_content' => wp_slash( $payload ),
+			)
+		);
+		$this->assertIsInt( $post );
+		$this->assertGreaterThan( 0, $post );
+		$this->assertSame( $payload, $this->rawContent( $post ), 'Precondition: kses stores the payload unchanged.' );
+
+		// The same size in ordinary markup: shows that the replace run reaches the posts.
+		wp_set_current_user( $this->adminId );
+		$witness = $this->makePost( '<img src="' . $medium . '" />', 'pending' );
+
+		$this->replaceMode( $id, $this->tmpJpeg( 600, 400 ) );
+
+		$new_medium = $this->sizeUrl( $id, 'medium' );
+		$this->assertNotSame( $medium, $new_medium, 'Sentinel: the medium size changed its name.' );
+		$this->assertSame( '<img src="' . $new_medium . '" />', $this->rawContent( $witness ), 'Sentinel: the replacer rewrote post content.' );
+
+		$stored = $this->rawContent( $post );
+		$this->assertSame( $payload, $stored, 'The Contributor\'s content is byte for byte what was stored.' );
+		$this->assertFalse( strpbrk( $stored, '<>' ), 'No markup appears in it.' );
+	}
 }

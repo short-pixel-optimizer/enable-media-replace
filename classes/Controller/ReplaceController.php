@@ -728,6 +728,19 @@ class ReplaceController
 	 *       updates the title/guid and does a full search and replace. Suggested fix: use
 	 *       `=` if switching to MODE_REPLACE is intended, or remove the statement.
 	 *
+	 * @todo On a server where the filesystem module flags the uploads path as outside
+	 *       open_basedir although PHP can reach it (FileModel / DirectoryModel
+	 *       ::fileIsRestricted() compare the path as text, so a symlinked web root is
+	 *       enough), getFileDir() answers the source file's own path as its folder
+	 *       (DirectoryModel::__construct() skips stripping the file name for a restricted
+	 *       path). The target of a rename is then `<old name>/<new name>`: run() deletes
+	 *       the current files, the copy fails, the impossible path is stored as the
+	 *       attached file and guid, and the links get the new name twice
+	 *       (`<new name>/<new name>`). Suggested fix: in the module, strip the file name
+	 *       whatever the restricted flag says and compare resolved paths in
+	 *       fileIsRestricted(); here, refuse a target whose folder is not a directory, and
+	 *       in run() copy before removeCurrent() and stop on a failed copy.
+	 *
 	 * @hook filter emr_unique_filename
 	 * @uses self::ERROR_TARGET_EXISTS
 	 * @uses self::ERROR_DESTINATION_FAIL
