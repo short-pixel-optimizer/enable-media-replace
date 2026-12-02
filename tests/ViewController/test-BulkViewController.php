@@ -502,4 +502,98 @@ class BulkViewControllerTest extends WP_UnitTestCase {
 		}
 		$this->assertSame( array( 'dashboard', 'finished' ), $with_area, 'The last element of exactly these two panels.' );
 	}
+
+	/*
+	 * The suggestion to use ShortPixel Image Optimizer's API key.
+	 */
+
+	/**
+	 * Runs $callback with ShortPixel Image Optimizer "active" (filter
+	 * emr/spio_key/active) and $key in its `spio_key` option, on a fresh
+	 * ApiKeyManager; the option, the cached plan check and the manager are
+	 * put back afterwards.
+	 *
+	 * @param string   $key      The key ShortPixel Image Optimizer holds.
+	 * @param callable $callback The test body.
+	 * @return mixed What $callback returns.
+	 */
+	private function withSpioKey( $key, $callback ) {
+		$manager = new ReflectionProperty( \EnableMediaReplace\ApiKeyManager::class, 'instance' );
+		$manager->setAccessible( true );
+		$saved_option    = get_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION, null );
+		$saved_transient = get_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT );
+		update_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION, array( 'apiKey' => $key, 'verifiedKey' => true ) );
+		delete_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT );
+		add_filter( 'emr/spio_key/active', '__return_true' );
+		$manager->setValue( null, null );
+		try {
+			return $callback();
+		} finally {
+			remove_filter( 'emr/spio_key/active', '__return_true' );
+			delete_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT );
+			if ( false !== $saved_transient ) {
+				set_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT, $saved_transient );
+			}
+			if ( null === $saved_option ) {
+				delete_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION );
+			} else {
+				update_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION, $saved_option );
+			}
+			$manager->setValue( null, null );
+		}
+	}
+
+	public function test_without_a_key_the_account_row_suggests_the_unlimited_key_of_shortpixel_image_optimizer() {
+		delete_option( 'emr_shortpixel_api_key' );
+
+		$html = $this->withSpioKey(
+			'spioEFGHIJKLMNOPwxyz',
+			function () {
+				return $this->render();
+			}
+		);
+
+		$this->assertMatchesRegularExpression( '/<details class="emr-sp-account[^>]* open>/', $html );
+		$this->assertStringContainsString( '<span class="emr-sp-account-plan emr-sp-account-spio">ShortPixel Image Optimizer key available</span>', $html );
+		$this->assertSame( 1, substr_count( $html, 'id="emr-spio-key-suggestion"' ) );
+		$this->assertStringContainsString( '<strong>Use your ShortPixel Image Optimizer API key?</strong>', $html );
+		$this->assertStringContainsString( 'its API key (<code class="emr-sp-suggestion-key">spio************wxyz</code>) is on an Unlimited plan.', $html );
+		$this->assertStringContainsString( '<button type="button" id="emr-use-spio-key" class="button button-primary">Use this key</button>', $html );
+		$this->assertStringNotContainsString( 'spioEFGHIJKLMNOPwxyz', $html, 'The key itself is not in the page.' );
+		$this->assertStringContainsString( 'id="emr-new-api-key"', $html, 'Another key can still be typed.' );
+		$this->assertLessThan( strpos( $html, 'id="emr-new-api-key"' ), strpos( $html, 'id="emr-spio-key-suggestion"' ), 'The suggestion comes before the form.' );
+	}
+
+	public function test_no_suggestion_for_a_key_of_shortpixel_image_optimizer_that_is_not_unlimited() {
+		delete_option( 'emr_shortpixel_api_key' );
+		$this->mock->setKnob( 'unlimited', 'false' );
+
+		$html = $this->withSpioKey(
+			'spioEFGHIJKLMNOPwxyz',
+			function () {
+				return $this->render();
+			}
+		);
+
+		$this->assertStringNotContainsString( 'emr-spio-key-suggestion', $html );
+		$this->assertStringNotContainsString( 'emr-use-spio-key', $html );
+		$this->assertStringNotContainsString( 'ShortPixel Image Optimizer key available', $html );
+		$this->assertStringContainsString( 'id="emr-new-api-key"', $html );
+	}
+
+	public function test_no_suggestion_while_a_key_is_stored() {
+		update_option( 'emr_shortpixel_api_key', 'abcdEFGHIJKLMNOPwxyz' );
+
+		$html = $this->withSpioKey(
+			'spioEFGHIJKLMNOPwxyz',
+			function () {
+				return $this->render();
+			}
+		);
+
+		$this->assertStringNotContainsString( 'emr-spio-key-suggestion', $html );
+		$this->assertStringNotContainsString( 'ShortPixel Image Optimizer key available', $html );
+		$this->assertStringContainsString( 'abcd************wxyz', $html, 'The stored key is the one shown.' );
+		$this->assertSame( array(), array_filter( $this->mock->getRequests(), function ( $request ) { return isset( $request['request']['key'] ) && 'spioEFGHIJKLMNOPwxyz' === $request['request']['key']; } ), 'The other key is never sent to the API.' );
+	}
 }

@@ -1,4 +1,4 @@
-// ShortPixel Account panel: save, change and remove the API key ( remove background & upscale screens ).
+// ShortPixel Account panel: save, change and remove the API key, or take ShortPixel Image Optimizer's ( bulk, remove background & upscale screens ).
 document.addEventListener('DOMContentLoaded', function () {
 
 	var panel = document.querySelector('.emr-sp-account');
@@ -84,18 +84,19 @@ document.addEventListener('DOMContentLoaded', function () {
 		});
 	}
 
-	if (saveButton) {
-		saveButton.addEventListener('click', function (e) {
+	// Posts a key action from a button: "Verifying…" while it runs, the answer as a notice, a reload on success.
+	function saveFrom(button, action, data) {
+		button.addEventListener('click', function (e) {
 			e.preventDefault(); // The panel sits inside the replace form.
-			var originalText = saveButton.textContent;
+			var originalText = button.textContent;
 
-			saveButton.disabled = true;
-			saveButton.textContent = emrAccount.strings.verifying;
+			button.disabled = true;
+			button.textContent = emrAccount.strings.verifying;
 			hideNotice();
 
-			post('emr_save_api_key', { api_key: keyInput.value.trim() }).then(function (response) {
-				saveButton.disabled = false;
-				saveButton.textContent = originalText;
+			post(action, data()).then(function (response) {
+				button.disabled = false;
+				button.textContent = originalText;
 
 				if (response.success) {
 					showNotice('success', response.data.message);
@@ -104,11 +105,21 @@ document.addEventListener('DOMContentLoaded', function () {
 					showNotice('error', response.data.message);
 				}
 			}).catch(function () {
-				saveButton.disabled = false;
-				saveButton.textContent = originalText;
+				button.disabled = false;
+				button.textContent = originalText;
 				showNotice('error', emrAccount.strings.request_failed);
 			});
 		});
+	}
+
+	if (saveButton) {
+		saveFrom(saveButton, 'emr_save_api_key', function () { return { api_key: keyInput.value.trim() }; });
+	}
+
+	// The suggestion to use ShortPixel Image Optimizer's key: the server reads the key, nothing is sent.
+	var spioButton = document.getElementById('emr-use-spio-key');
+	if (spioButton) {
+		saveFrom(spioButton, 'emr_use_spio_api_key', function () { return {}; });
 	}
 
 });
