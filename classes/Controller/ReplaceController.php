@@ -1006,10 +1006,16 @@ class ReplaceController
 	 * `../../etc` becomes `<basedir>/etc`; it does not escape uploads, and since both sides
 	 * are built on the same basedir the check always passes.
 	 *
-	 * Multisite guard: on the main site of a multisite (EnvHelper flags), a result containing
-	 * `<basedir>sites` is rejected, so main-site files cannot be moved into sub-site upload
-	 * folders. This is a prefix match, so any main-site folder whose name starts with
-	 * `sites` is rejected as well.
+	 * Multisite guard: on the main site of a multisite (is_multisite() and is_main_site(),
+	 * read at call time), a target inside `<basedir>sites/` is rejected, so main-site files
+	 * cannot be moved into sub-site upload folders. The comparison is on the whole `sites`
+	 * segment, so a folder such as `sites-archive` is accepted, and ignores case (`SITES/2`
+	 * is the folder `sites/2` on a case-insensitive filesystem). It runs twice: on the
+	 * normalized location as typed, and on the target resolved by resolveExistingPath(), so
+	 * a symlink in the main site's uploads that points into `sites/N` is rejected as well.
+	 * The `sites` folder itself is compared in both spellings, as is and resolved, in case
+	 * it is a symlink too. On the main site, $lastErrorData `path` is the resolved spelling
+	 * when only that one matched.
 	 *
 	 * The resolved strings serve the checks only. The directory returned is the basedir
 	 * WordPress reports (wp_upload_dir()['basedir']) joined with the validated, normalized
@@ -1031,7 +1037,6 @@ class ReplaceController
 		$uploadDir = wp_upload_dir();
 		$new_rel_location = $this->new_location;
 		$baseDir = realpath($uploadDir['basedir']);
-		$baseDir = realpath($uploadDir['basedir']);
 		if (false === $baseDir) { $baseDir = $uploadDir['basedir']; }
 		
 
@@ -1052,20 +1057,26 @@ class ReplaceController
 			return false;
 		}
 
-		// If multisite, prevent mainsite uploads from ending up in subsites. 
-		// Too solve, check if blog_id 20 for instance, want to overwrite something in blog_id 2, strpos doesn't detect this properly. 
-		if (true === \emr()->env()->is_multisite)
+		// On the main site of a network, refuse a target inside `<basedir>sites/`: the sub-site
+		// upload folders. Whole segment, case-insensitive, on the typed and on the resolved
+		// target (symlinks). Read at call time, not from the flags EnvHelper caches.
+		if (is_multisite() && is_main_site())
 		{
-			$mainsite = \emr()->env()->is_mainsite; 
+			$sitesDirs = array($basedir . 'sites/');
+			$resolvedSites = $this->resolveExistingPath($basedir, 'sites');
+			if (! in_array($resolvedSites, $sitesDirs, true)) {
+				$sitesDirs[] = $resolvedSites;
+			}
 
-			// If Mainsite, it should not accepts a /sites/ path
-			if (true === $mainsite)
-			{
-				if (strpos($realPath, $basedir . 'sites') !== false)	
-				{
+			$resolvedPath = $this->resolveExistingPath($basedir, substr($realPath, strlen($basedir)));
+
+			foreach (array($realPath, $resolvedPath) as $candidate) {
+				foreach ($sitesDirs as $sitesDir) {
+					if (stripos($candidate, $sitesDir) === 0) {
 						$this->lastError = self::ERROR_DIRECTORY_SECURITY;
-						$this->lastErrorData = array('path' => $realPath, 'basedir' => $basedir);
-						return false; 
+						$this->lastErrorData = array('path' => $candidate, 'basedir' => $basedir);
+						return false;
+					}
 				}
 			}
 		}
@@ -1073,6 +1084,38 @@ class ReplaceController
 		// Final result
 		$realPath = trailingslashit($uploadDir['basedir']) . substr($realPath, strlen($basedir));
 		return $realPath;
+	}
+
+	/**
+	 * Resolves the existing part of a path below a base directory, leaving the rest as is.
+	 *
+	 * Walks $relative segment by segment from $base (the resolved, normalized basedir with
+	 * trailing slash). Each segment that exists on disk goes through realpath(), so symlinks
+	 * and, on a case-insensitive filesystem, the spelling the filesystem knows are settled;
+	 * from the first segment that does not exist (or that realpath() cannot read), the
+	 * remaining segments are appended unchanged. A path that does not exist yet is therefore
+	 * never refused for that reason. The walk starts at $base and never looks above it.
+	 *
+	 * @param string $base     Resolved, normalized directory with trailing slash.
+	 * @param string $relative Path below $base, normalized (no `.` or `..` segments).
+	 * @return string The resolved, normalized path with trailing slash.
+	 */
+	private function resolveExistingPath($base, $relative)
+	{
+		$current = untrailingslashit($base);
+		$segments = array_values(array_filter(explode('/', $relative), 'strlen'));
+
+		foreach ($segments as $index => $segment) {
+			$candidate = $current . '/' . $segment;
+			$resolved = file_exists($candidate) ? realpath($candidate) : false;
+			if (false === $resolved) {
+				$current = $current . '/' . implode('/', array_slice($segments, $index));
+				break;
+			}
+			$current = $this->normalizePath($resolved);
+		}
+
+		return trailingslashit($current);
 	}
 
 	/**
