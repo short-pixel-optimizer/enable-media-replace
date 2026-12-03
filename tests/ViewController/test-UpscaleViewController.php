@@ -689,4 +689,65 @@ class UpscaleViewControllerTest extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '~<header class="emr-page-header">\s*<h1>Enable Media Replace - Upscale image</h1>\s*<a class="emr-rate-us" href="https://wordpress\.org/support/plugin/enable-media-replace/reviews/\?filter=5#new-post" target="_blank"~', $output );
 		$this->assertSame( 1, substr_count( $output, 'class="emr-rate-us"' ) );
 	}
+
+	/**
+	 * Runs $callback with ShortPixel Image Optimizer "active" (filter
+	 * emr/spio_key/active) and $key in its `spio_key` option, on a fresh
+	 * ApiKeyManager; the option, the cached plan check and the manager are
+	 * put back afterwards.
+	 *
+	 * @param string   $key      The key ShortPixel Image Optimizer holds.
+	 * @param callable $callback The test body.
+	 * @return mixed What $callback returns.
+	 */
+	private function withSpioKey( $key, $callback ) {
+		$manager = new ReflectionProperty( \EnableMediaReplace\ApiKeyManager::class, 'instance' );
+		$manager->setAccessible( true );
+		$saved_option    = get_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION, null );
+		$saved_transient = get_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT );
+		update_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION, array( 'apiKey' => $key, 'verifiedKey' => true ) );
+		delete_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT );
+		add_filter( 'emr/spio_key/active', '__return_true' );
+		$manager->setValue( null, null );
+		try {
+			return $callback();
+		} finally {
+			remove_filter( 'emr/spio_key/active', '__return_true' );
+			delete_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT );
+			if ( false !== $saved_transient ) {
+				set_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT, $saved_transient );
+			}
+			if ( null === $saved_option ) {
+				delete_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION );
+			} else {
+				update_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION, $saved_option );
+			}
+			$manager->setValue( null, null );
+		}
+	}
+
+	/**
+	 * The single screens keep the account row collapsed on the Free plan;
+	 * with a key to suggest it is open, so the suggestion is seen.
+	 */
+	public function test_account_row_opens_with_the_suggestion_of_the_shortpixel_image_optimizer_key() {
+		$id = $this->upload();
+		$this->assertFalse( ApiKeyManager::getInstance()->hasApiKey(), 'Precondition.' );
+
+		$output = $this->withSpioKey(
+			'spioEFGHIJKLMNOPwxyz',
+			function () use ( $id ) {
+				list( , $output ) = $this->load( $id );
+				return $output;
+			}
+		);
+
+		$this->assertMatchesRegularExpression( '/<details class="emr-sp-account emr-collapsible emr-sp-account-upscale" data-confirm-remove="[^"]+" open>/', $output );
+		$this->assertStringContainsString( 'Free plan (10 images)', $output );
+		$this->assertStringContainsString( 'ShortPixel Image Optimizer key available', $output );
+		$this->assertSame( 1, substr_count( $output, 'id="emr-spio-key-suggestion"' ) );
+		$this->assertStringContainsString( '<code class="emr-sp-suggestion-key">spio************wxyz</code>', $output );
+		$this->assertStringContainsString( 'id="emr-use-spio-key"', $output );
+		$this->assertStringNotContainsString( 'spioEFGHIJKLMNOPwxyz', $output );
+	}
 }

@@ -78,6 +78,7 @@ class InstallHelper
 			delete_transient( QueueController::PLAN_TRANSIENT );
 			delete_transient( BulkAjaxController::SECRET_TRANSIENT );
 			ApiKeyManager::getInstance()->forgetAiCredits();
+			ApiKeyManager::getInstance()->forgetSpioKeyCheck();
 			wp_clear_scheduled_hook( CronController::EVENT );
 			PromoBanner::uninstall(EnableMediaReplacePlugin::PROMO_PREFIX);
 		}
@@ -103,5 +104,6 @@ class InstallHelper
 			delete_transient( BulkAjaxController::SECRET_TRANSIENT );
 			delete_transient( QueueController::PLAN_TRANSIENT ); // as SPIO drops its quota cache on deactivation too
 			ApiKeyManager::getInstance()->forgetAiCredits();
+			ApiKeyManager::getInstance()->forgetSpioKeyCheck();
 		}
 }

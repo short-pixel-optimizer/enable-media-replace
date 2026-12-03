@@ -104,6 +104,35 @@
 
 	.emr-sp-key-status { display: flex; align-items: center; gap: 10px; }
 
+	// The suggestion to use ShortPixel Image Optimizer's key, above the key form
+	// (ApiKeyManager::getSpioKeySuggestion()).
+	.emr-sp-suggestion {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 12px 16px;
+		margin-bottom: 16px;
+		padding: 14px 16px;
+		background: $blue_background;
+		border: 1px solid $blue_light;
+		border-radius: 10px;
+
+		.emr-sp-suggestion-icon { flex: 0 0 auto; }
+
+		.emr-sp-suggestion-text {
+			flex: 1 1 320px;
+			min-width: 0;
+
+			strong { font-size: 14px; }
+
+			p { margin: 4px 0 0; }
+		}
+
+		.button { flex: 0 0 auto; }
+	}
+
+	.emr-sp-account-spio { color: $blue_dark; font-weight: 600; }
+
 	.emr-sp-status-dot {
 		width: 9px;
 		height: 9px;

@@ -173,10 +173,10 @@ classes/
     RemoveBackgroundViewController.php - the remove-background screen and POST handler
     UpscaleViewController.php          - the upscale screen and POST handler (subclass: own template and nonce)
     BulkViewController.php             - the visible Media > Bulk Enhance page (slug emr-bulk, manage_options)
-  ajax.php                 - wp_ajax_emr_remove_background (also the upscale preview) / _save_api_key / _delete_api_key;
+  ajax.php                 - wp_ajax_emr_remove_background (also the upscale preview) / _save_api_key / _use_spio_api_key / _delete_api_key;
                              registers the bulk actions on BulkAjaxController::getInstance()
   api.php                  - the remove-background and upscale API client
-  ApiKeyManager.php        - the ShortPixel API key option and plan check
+  ApiKeyManager.php        - the ShortPixel API key option and plan check, the suggestion of SPIO's key
   cache.php                - emrCache: cache-plugin detection and flushing
   uihelper.php             - UIHelper: screen URLs, previews, placeholders, author restriction,
                              isBackgroundRemovable() / isUpscalable() and the upscale factor table,
@@ -318,6 +318,24 @@ docs/                      - the documentation and test plan, the bulk design no
   Unlimited plans get a monthly amount and the "Upgrade to Unlimited AI"
   button (`ApiKeyManager::UPGRADE_AI_URL`). Wording: an Unlimited key
   *unlocks* the features; only Unlimited AI is unlimited.
+- **ShortPixel Image Optimizer key suggestion:** without a stored key, the
+  account row (`views/shortpixel-account.php`: bulk, remove background,
+  upscale) suggests SPIO's API key when SPIO is active
+  (`SHORTPIXEL_IMAGE_OPTIMISER_VERSION`, filter `emr/spio_key/active`) and the
+  API says that key is on an Unlimited plan.
+  `ApiKeyManager::getSpioApiKey()` reads it without SPIO's classes: the
+  `SHORTPIXEL_API_KEY` constant, the `spio_key` option (`apiKey`), then the
+  older `wp-short-pixel-apiKey`; never when SPIO hides its key
+  (`SHORTPIXEL_HIDE_API_KEY`). `getSpioKeySuggestion()` asks api-status once
+  per key and hour (transient `emr_spio_key_check`, filter `emr/spio_key/ttl`;
+  five minutes after a network error; dropped on deactivation and uninstall),
+  leaves the AI credits cache alone and answers the masked key only. The row
+  is then open on every screen, its summary says "ShortPixel Image Optimizer
+  key available", and "Use this key" (`#emr-use-spio-key`) posts
+  `wp_ajax_emr_use_spio_api_key` without a key: `useSpioKey()` reads it on the
+  server and saves it through `saveAndVerify()`. The key itself never reaches
+  the browser. `emr/spio_key/suggest` switches the suggestion off. The E2E
+  support option `emr_e2e_spio_key` stands in for SPIO in the browser tests.
 - **Bulk queue:** `Controller/Bulk/` is a port of SPIO's queue layer on the
   bundled ShortQ module and keeps SPIO's class and method names so fixes
   port one-to-one. One queue (`InstallHelper::QUEUE_SLUG` / `QUEUE_NAME`)
