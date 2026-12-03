@@ -117,6 +117,9 @@ $uiHelper = emr()->uiHelper();
 
 	<form enctype="multipart/form-data" method="POST" action="<?php echo esc_url($formurl); ?>">
 		<?php wp_nonce_field('media_replace_upload', 'emr_nonce'); ?>
+    <?php  // This nonce mimicks the WP Upload form nonce for filtering plugins who check this 
+          wp_nonce_field('media-form', '_wpnonce'); 
+    ?> 
 
 <div class='editor-wrapper'>
     <section class='image_chooser wrapper'>

@@ -246,6 +246,11 @@ abstract class ViewController
 					break;
 			 }
 
+			 if (isset($errorData['message']))
+			 {
+				$message = $errorData['message'];
+			 }
+
 			 if( false !== $message)
 			 	$this->view->errorMessage = $message;
 

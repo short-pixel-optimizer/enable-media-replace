@@ -313,9 +313,12 @@ class UploadViewController extends \EnableMediaReplace\ViewController
 
 			$uploadFileArray = apply_filters('wp_handle_upload_prefilter', $uploadFileArray); 
 
+
 			if (isset($uploadFileArray['error']) && ! is_numeric($uploadFileArray['error']) && $uploadFileArray['error']) 
 			{
-				$this->viewError(self::ERROR_UPDATE_FAILED);
+				
+				$errorArgs = ['message' => sprintf(__('Handle upload filter reported error. This might be caused by other plugins or themes : %s', 'shortpixel-image-optimiser'),  $uploadFileArray['error']) ]; 
+				$this->viewError(self::ERROR_UPDATE_FAILED, $errorArgs );
 			}
 
 			$filedata = wp_check_filetype_and_ext($uploadFileArray["tmp_name"], $uploadFileArray["name"]);
