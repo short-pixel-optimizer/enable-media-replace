@@ -128,6 +128,13 @@ class UploadViewController extends \EnableMediaReplace\ViewController
 			$this->updateSettings($params);
 			$this->viewSuccess();
 		}
+		elseif (false === $result)
+		{
+			$error = $replaceController->returnLastError();
+			$data = $replaceController->returnLastErrorData();
+			$this->viewError($error, $data);
+
+		}
 	}
 
 	/**
@@ -317,7 +324,7 @@ class UploadViewController extends \EnableMediaReplace\ViewController
 			if (isset($uploadFileArray['error']) && ! is_numeric($uploadFileArray['error']) && $uploadFileArray['error']) 
 			{
 				
-				$errorArgs = ['message' => sprintf(__('Handle upload filter reported error. This might be caused by other plugins or themes : %s', 'shortpixel-image-optimiser'),  $uploadFileArray['error']) ]; 
+				$errorArgs = ['description' => sprintf(__('Handle upload filter reported error. This might be caused by other plugins or themes : %s', 'enable-media-replace'),  $uploadFileArray['error']) ]; 
 				$this->viewError(self::ERROR_UPDATE_FAILED, $errorArgs );
 			}
 

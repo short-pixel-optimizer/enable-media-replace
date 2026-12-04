@@ -169,7 +169,8 @@ class RemoveBackGroundViewController extends \EnableMediaReplace\ViewController
 	 *    takes the `.png` name, the references to the old URLs are rewritten and the post
 	 *    title stays.
 	 * 5. viewError() with the controller's last error when setupParams() fails (without the
-	 *    error data); viewSuccess() when run() returns true.
+	 *    error data); viewSuccess() when run() returns true, else viewError() with the
+	 *    controller's last error.
 	 *
 	 * @uses ReplaceController::MODE_REPLACE
 	 * @uses ReplaceController::TIME_UPDATEMODIFIED
@@ -248,13 +249,22 @@ class RemoveBackGroundViewController extends \EnableMediaReplace\ViewController
 		 if (false === $check)
 		 {
 				$error = $replaceController->returnLastError();
-				$this->viewError($error);
+				$data = $replaceController->returnLastErrorData();
+
+				$this->viewError($error, $data);
 		 }
 
 		 $result = $replaceController->run();
 		 if (true == $result)
 		 {
 				$this->viewSuccess();
+		 }
+		 else 
+		 {
+				$error = $replaceController->returnLastError();
+				$data = $replaceController->returnLastErrorData();
+
+				$this->viewError($error, $data);
 		 }
 
 	}

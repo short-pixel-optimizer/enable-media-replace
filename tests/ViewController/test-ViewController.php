@@ -243,6 +243,26 @@ class ViewControllerTest extends WP_UnitTestCase {
 		$this->assertObjectNotHasProperty( 'errorDescription', $plain->getView(), 'No reason, no description.' );
 	}
 
+	/**
+	 * ERROR_UPDATE_FAILED keeps its own message and shows the `description`
+	 * of the error data (the reason a wp_handle_upload_prefilter callback of
+	 * another plugin gave). A `message` in the error data changes neither.
+	 */
+	public function test_update_failed_shows_the_description_passed_as_error_data() {
+		$controller = new EMR_TestViewController();
+
+		$exit = $this->error_exit( $controller, ViewController::ERROR_UPDATE_FAILED, array( 'description' => 'Blocked by the upload filter of another plugin' ) );
+
+		$this->assertSame( 5, $exit->getCode() );
+		$this->assertSame( 'Updating the WordPress attachment failed', $controller->getView()->errorMessage );
+		$this->assertSame( 'Blocked by the upload filter of another plugin', $controller->getView()->errorDescription );
+
+		$other = new EMR_TestViewController();
+		$this->error_exit( $other, ViewController::ERROR_UPDATE_FAILED, array( 'message' => 'Not a description' ) );
+		$this->assertSame( 'Updating the WordPress attachment failed', $other->getView()->errorMessage, 'A message in the error data does not replace the message.' );
+		$this->assertObjectNotHasProperty( 'errorDescription', $other->getView(), 'No description, no description shown.' );
+	}
+
 	public function test_view_error_overwrites_an_earlier_error_message() {
 		$controller                           = new EMR_TestViewController();
 		$controller->getView()->errorMessage = 'Set by the caller';

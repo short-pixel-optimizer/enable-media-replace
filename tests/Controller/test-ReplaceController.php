@@ -1654,22 +1654,13 @@ class ReplaceControllerTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * run() sets ERROR_COPY_FAILED when the uploaded file cannot be copied
-	 * to the target, but carries on and returns true, so a caller that only
-	 * checks the return value shows the success screen for an attachment
-	 * that now has no file. It should return false (or the callers should
-	 * check returnLastError()).
-	 *
-	 * The attachment is a text file and its file is removed before the
-	 * controller is created, so the run reaches the end: with an image the
-	 * metadata generation reads the missing file (a getimagesize() warning
-	 * under WP_DEBUG), and with an existing source the copy failure is not
-	 * even recorded (see the next two tests).
-	 *
-	 * How to recognise the fix: run() returns false and the assertTrue
-	 * fails.
+	 * run() returns false with ERROR_COPY_FAILED when the uploaded file
+	 * cannot be copied and there is no file at the target, so the caller can
+	 * show the error screen. The attachment's file is removed before the
+	 * controller is created; with an existing source the failure is not
+	 * recorded (see the next two tests).
 	 */
-	public function test_run_returns_true_after_copy_failed_pinned_for_deferred_fix() {
+	public function test_run_returns_false_after_copy_failed() {
 		$id      = $this->upload( 'test-vector.svg', 'emr-copyfail.txt' );
 		$missing = get_temp_dir() . 'emr-missing-upload-' . wp_generate_password( 8, false, false );
 		$this->assertFileDoesNotExist( $missing );
@@ -1680,20 +1671,14 @@ class ReplaceControllerTest extends WP_UnitTestCase {
 
 		$this->assertSame( ReplaceController::ERROR_COPY_FAILED, $controller->returnLastError() );
 		$this->assertFileDoesNotExist( get_attached_file( $id ) );
-		$this->assertTrue( $result, 'Pinned: run() reports success.' );
+		$this->assertFalse( $result, 'run() reports the failure.' );
 	}
 
 	/**
-	 * When the copy fails while the source existed, run() still restores
-	 * the permission snapshot with chmod() on the target path, which no
-	 * longer exists (removeCurrent() deleted it), and PHP raises a
-	 * "No such file or directory" warning. The chmod() should only run when
-	 * the target exists.
-	 *
-	 * How to recognise the fix: no warning is raised, run() completes and
-	 * the expectWarning() fails.
+	 * A failed copy over an existing source ends run() before anything is
+	 * removed or chmod()ed: no PHP warning, run() returns false.
 	 */
-	public function test_run_chmods_a_missing_target_after_copy_failed_pinned_for_deferred_fix() {
+	public function test_run_raises_no_warning_after_copy_failed() {
 		$id      = $this->upload();
 		$missing = get_temp_dir() . 'emr-missing-upload-' . wp_generate_password( 8, false, false );
 		$controller = $this->replace_controller( $id, array( 'uploadFile' => $missing ) );
@@ -1701,46 +1686,41 @@ class ReplaceControllerTest extends WP_UnitTestCase {
 
 		$warning = null;
 		try {
-			$controller->run();
+			$result = $controller->run();
 		} catch ( \PHPUnit\Framework\Error\Warning $e ) {
 			$warning = $e;
 		}
 
-		$this->assertInstanceOf( \PHPUnit\Framework\Error\Warning::class, $warning, 'Pinned: run() raises a warning.' );
-		$this->assertMatchesRegularExpression( '/chmod\(\).*No such file or directory/', $warning->getMessage() );
-		$this->assertSame( realpath( dirname( __DIR__, 2 ) . '/classes/Controller/ReplaceController.php' ), realpath( $warning->getFile() ) );
+		$this->assertNull( $warning, 'run() raises no warning.' );
+		$this->assertFalse( $result );
 	}
 
 	/**
-	 * In MODE_REPLACE, run() asks the target file object whether the target
-	 * exists after a failed copy. That object was created before
-	 * removeCurrent() deleted the file, and its exists() status is cached
-	 * from that moment (getFileDir() triggers the lookup), so it still
-	 * answers true: "Copy declared failed, but target available" is logged
-	 * and ERROR_COPY_FAILED is never set, although the attachment no longer
-	 * has a file. The check should use exists(true) or a fresh object.
-	 *
-	 * The run then stops on the chmod() warning pinned above; the decision
-	 * about the error is made before it.
-	 *
-	 * How to recognise the fix: returnLastError() is ERROR_COPY_FAILED (22)
-	 * and the assertNull fails.
+	 * In MODE_REPLACE the target is the current file. When the upload cannot
+	 * be copied, run() stops before removeCurrent(): the file, its sizes and
+	 * the metadata stay, ERROR_COPY_FAILED is recorded and the temporary copy
+	 * it tried to write is not left in the folder.
 	 */
-	public function test_copy_failure_over_an_existing_source_is_not_recorded_pinned_for_deferred_fix() {
-		$id      = $this->upload();
+	public function test_copy_failure_over_an_existing_source_keeps_the_file_and_is_recorded() {
+		$id      = $this->upload_large();
 		$source  = get_attached_file( $id );
+		$meta    = wp_get_attachment_metadata( $id );
 		$missing = get_temp_dir() . 'emr-missing-upload-' . wp_generate_password( 8, false, false );
 		$controller = $this->replace_controller( $id, array( 'uploadFile' => $missing ) );
 		$this->assertFileExists( $source, 'Sentinel: the source exists before the run.' );
+		$this->assertNotEmpty( $meta['sizes'], 'Sentinel: the image has sizes.' );
+		$before = scandir( dirname( $source ) );
 
-		try {
-			$controller->run();
-		} catch ( \PHPUnit\Framework\Error\Warning $e ) {
-			unset( $e );
+		$result = $controller->run();
+
+		$this->assertFalse( $result );
+		$this->assertSame( ReplaceController::ERROR_COPY_FAILED, $controller->returnLastError() );
+		$this->assertFileExists( $source, 'The attachment keeps its file.' );
+		foreach ( $meta['sizes'] as $size ) {
+			$this->assertFileExists( dirname( $source ) . '/' . $size['file'], 'The sizes stay.' );
 		}
-
-		$this->assertFileDoesNotExist( $source, 'The attachment has no file any more.' );
-		$this->assertNull( $controller->returnLastError(), 'Pinned: the failed copy is not recorded.' );
+		$this->assertSame( $meta, wp_get_attachment_metadata( $id ), 'The metadata stays.' );
+		$this->assertSame( $before, scandir( dirname( $source ) ), 'Nothing is added to the folder.' );
 	}
 
 	/**

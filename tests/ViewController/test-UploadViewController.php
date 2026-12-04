@@ -717,8 +717,10 @@ class UploadViewControllerTest extends WP_UnitTestCase {
 	/**
 	 * getUpload() reads the error a `wp_handle_upload_prefilter` callback
 	 * set the way core's _wp_handle_upload() does: a non-numeric, non-empty
-	 * `error` of the filtered array ends in ERROR_UPDATE_FAILED. The numeric
-	 * 0 PHP writes for a good upload does not count.
+	 * `error` of the filtered array ends in ERROR_UPDATE_FAILED, with that
+	 * error (from the plugin or theme that set it) in the `description` of
+	 * the error data. The numeric 0 PHP writes for a good upload does not
+	 * count.
 	 */
 	public function test_get_upload_checks_the_prefilter_error_as_core_does() {
 		list( $variables, $compact ) = $this->getUploadSource();
@@ -728,7 +730,7 @@ class UploadViewControllerTest extends WP_UnitTestCase {
 		$this->assertSame( 0, substr_count( $compact, "['userfile']['error']" ), 'The filtered array is the userfile entry itself.' );
 		$this->assertSame(
 			1,
-			substr_count( $compact, "if(isset(\$uploadFileArray['error'])&&!is_numeric(\$uploadFileArray['error'])&&\$uploadFileArray['error']){\$this->viewError(self::ERROR_UPDATE_FAILED);}" )
+			substr_count( $compact, "if(isset(\$uploadFileArray['error'])&&!is_numeric(\$uploadFileArray['error'])&&\$uploadFileArray['error']){\$errorArgs=['description'=>sprintf(__('Handle upload filter reported error. This might be caused by other plugins or themes : %s','enable-media-replace'),\$uploadFileArray['error'])];\$this->viewError(self::ERROR_UPDATE_FAILED,\$errorArgs);}" )
 		);
 	}
 

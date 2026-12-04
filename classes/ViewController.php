@@ -193,6 +193,10 @@ abstract class ViewController
 					break;
 					case self::ERROR_UPDATE_FAILED:
 					 $message = __('Updating the WordPress attachment failed', 'enable-media-replace');
+					 if (isset($errorData['description']))
+			 		 {
+						$description = $errorData['description'];
+			 		 }
 					break;
 					case self::ERROR_SECURITY:
 					 $message = __('The file upload was rejected for security reasons. WordPress might not allow uploading this extension or file type.', 'enable-media-replace');
@@ -246,10 +250,6 @@ abstract class ViewController
 					break;
 			 }
 
-			 if (isset($errorData['message']))
-			 {
-				$message = $errorData['message'];
-			 }
 
 			 if( false !== $message)
 			 	$this->view->errorMessage = $message;
