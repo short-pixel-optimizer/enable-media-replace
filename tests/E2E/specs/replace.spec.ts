@@ -18,8 +18,9 @@
  *     drag and drop;
  *   - an SVG sanitizer on `wp_handle_upload_prefilter` (the support plugin's
  *     stand-in, option emr_e2e_svg_sanitizer): the type is checked after the
- *     prefilter cleaned the file, and a prefilter refusal ends on the error
- *     screen.
+ *     prefilter cleaned the file, a prefilter refusal ends on the error
+ *     screen with the prefilter's reason, and a prefilter that verifies
+ *     core's `media-form` nonce accepts the replace form.
  */
 import { test, expect } from '../fixtures';
 import { ErrorScreen, ReplaceScreen, fixtureFile } from '../helpers/emr';
@@ -382,12 +383,40 @@ test.describe('Replace: upload prefilter', () => {
 		// The prefilter's error is honoured (the upload error), not passed
 		// over to end as a file type refusal (the security message).
 		await expect(error.message).toHaveText('Updating the WordPress attachment failed');
+		// With the reason the prefilter gave, so the user sees which rule refused the file.
+		await expect(error.description).toHaveText(
+			'Handle upload filter reported error. This might be caused by other plugins or themes : This SVG could not be safely imported.',
+		);
 
 		const after = await emr.attachment(svg.id);
 		expect(after.file).toBe(before.file);
 		expect(after.post_modified).toBe(before.post_modified);
 		const stored = (await fetchBytes(request, `${after.url}?t=${Date.now()}`)).body.toString();
 		expect(stored).toContain('fill="#2a7"');
+	});
+
+	test('a prefilter that verifies the nonce of the core upload form accepts the replace form', async ({ page, emr, request }) => {
+		// The fixture upload does not come from a form: it is made under
+		// 'sanitize', and the nonce check is switched on for the replace only.
+		await emr.setOption('emr_e2e_svg_sanitizer', 'sanitize');
+		const svg = await emr.uploadFixture('test-vector.svg', { as: 'emr-e2e-nonce.svg' });
+		await emr.setOption('emr_e2e_svg_sanitizer', 'nonce');
+
+		const screen = new ReplaceScreen(page);
+		await screen.goto(svg.id);
+		// The field core's upload form posts, which the stand-in verifies as SVG Support does.
+		await expect(page.locator('form input[name="_wpnonce"]')).toHaveCount(1);
+		await screen.chooseFile(dirtySvg());
+		await submitReplace(screen);
+
+		// Without a valid media-form nonce the stand-in refuses the file and
+		// the request ends on the error screen.
+		await expectSuccessThenRedirect(page, svg.id);
+
+		const after = await emr.attachment(svg.id);
+		expect(after.file).toBe(svg.file);
+		const stored = (await fetchBytes(request, `${after.url}?t=${Date.now()}`)).body.toString();
+		expect(stored).toContain('fill="#a27"');
 	});
 
 	test('a chosen file smaller than the pane is centered in it at its own size, under the title', async ({ page, emr }) => {

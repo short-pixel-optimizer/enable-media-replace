@@ -29,7 +29,7 @@ use EnableMediaReplace\ShortPixelLogger\ShortPixelLogger as Log;
  * | 2    | ERROR_IMAGE_PERMISSION   | checkImagePermission() fails, or author restricted   |
  * | 3    | ERROR_FORM               | form field (attachment ID) missing                   |
  * | 4    | ERROR_TIME               | custom date cannot be parsed                         |
- * | 5    | ERROR_UPDATE_FAILED      | upload array reports an error (see UploadViewController::getUpload()) |
+ * | 5    | ERROR_UPDATE_FAILED      | upload array reports an error (see UploadViewController::getUpload()); `description` of the error data is shown |
  * | 6    | ERROR_SECURITY           | file type/extension not allowed                      |
  * | 7    | ERROR_UPLOAD_FAILED      | no uploaded file                                     |
  * | 8    | ERROR_NONCE              | nonce missing or invalid                             |
