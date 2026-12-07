@@ -52,6 +52,8 @@
  * @package Enable_Media_Replace
  */
 
+require_once dirname( __DIR__ ) . '/SpioTestDoubles.php';
+
 use EnableMediaReplace\ApiKeyManager;
 
 /**
@@ -792,39 +794,17 @@ class AjaxEndpointsTest extends EMR_AjaxTestCase {
 	// ---------------------------------------------------------------------
 
 	/**
-	 * Runs $callback with ShortPixel Image Optimizer "active" (filter
-	 * emr/spio_key/active) and $key in its `spio_key` option, on a fresh
-	 * ApiKeyManager; the option, the cached plan check and the manager are
-	 * put back afterwards.
+	 * Runs $callback with ShortPixel Image Optimizer active and holding $key
+	 * (EMR_TestSpio, see tests/SpioTestDoubles.php), on a fresh
+	 * ApiKeyManager; both are put back afterwards.
 	 *
-	 * @param string   $key      The key ShortPixel Image Optimizer holds.
-	 * @param callable $callback The test body.
+	 * @param string   $key       The key ShortPixel Image Optimizer holds.
+	 * @param callable $callback  The test body.
+	 * @param bool     $unlimited Whether its quota says the key is on an Unlimited plan.
 	 * @return mixed What $callback returns.
 	 */
-	private function withSpioKey( $key, $callback ) {
-		$manager = new ReflectionProperty( \EnableMediaReplace\ApiKeyManager::class, 'instance' );
-		$manager->setAccessible( true );
-		$saved_option    = get_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION, null );
-		$saved_transient = get_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT );
-		update_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION, array( 'apiKey' => $key, 'verifiedKey' => true ) );
-		delete_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT );
-		add_filter( 'emr/spio_key/active', '__return_true' );
-		$manager->setValue( null, null );
-		try {
-			return $callback();
-		} finally {
-			remove_filter( 'emr/spio_key/active', '__return_true' );
-			delete_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT );
-			if ( false !== $saved_transient ) {
-				set_transient( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_TRANSIENT, $saved_transient );
-			}
-			if ( null === $saved_option ) {
-				delete_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION );
-			} else {
-				update_option( \EnableMediaReplace\ApiKeyManager::SPIO_KEY_OPTION, $saved_option );
-			}
-			$manager->setValue( null, null );
-		}
+	private function withSpioKey( $key, $callback, $unlimited = true ) {
+		return EMR_TestSpio::with( $key, $callback, $unlimited );
 	}
 
 	public function test_use_spio_api_key_is_hooked_for_logged_in_users_only() {

@@ -10,6 +10,8 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
+use EnableMediaReplace\Integration\Spio;
+
 /**
  * Stores, masks and verifies the ShortPixel API key.
  *
@@ -72,23 +74,6 @@ class ApiKeyManager
      * @var string
      */
     const UPGRADE_UNLIMITED_URL = 'https://shortpixel.com/pricing?utm_source=plugin&utm_medium=emr&utm_campaign=emr_upgrade_unlimited';
-
-    /**
-     * Transient caching the plan check of ShortPixel Image Optimizer's key
-     * (getSpioKeySuggestion()): `array('key' => md5 of the key, 'unlimited' => bool)`.
-     *
-     * @var string
-     */
-    const SPIO_KEY_TRANSIENT = 'emr_spio_key_check';
-
-    /**
-     * The option ShortPixel Image Optimizer keeps its key in (an array with `apiKey`),
-     * and the option of its versions before that (the key as a string).
-     *
-     * @var string
-     */
-    const SPIO_KEY_OPTION        = 'spio_key';
-    const SPIO_KEY_OPTION_LEGACY = 'wp-short-pixel-apiKey';
 
     /**
      * The stored key, or '' when none.
@@ -212,90 +197,29 @@ class ApiKeyManager
     }
 
     /**
-     * The API key of ShortPixel Image Optimizer on this site, when that plugin is active.
-     *
-     * Read from where the plugin keeps it, without calling its classes: the
-     * SHORTPIXEL_API_KEY constant, else the `spio_key` option (`apiKey`), else the option
-     * of older versions (`wp-short-pixel-apiKey`). The plugin counts as active when it has
-     * defined SHORTPIXEL_IMAGE_OPTIMISER_VERSION. Answers '' when the plugin is not
-     * active, when it hides its key (SHORTPIXEL_HIDE_API_KEY: the site owner does not
-     * want the key shown or handed around), or when the value is not a 20-character key.
-     *
-     * @hook filter emr/spio_key/active Whether ShortPixel Image Optimizer is active.
-     *       Default: defined('SHORTPIXEL_IMAGE_OPTIMISER_VERSION').
-     * @return string The key, or ''.
-     */
-    public function getSpioApiKey()
-    {
-        if (true !== apply_filters('emr/spio_key/active', defined('SHORTPIXEL_IMAGE_OPTIMISER_VERSION'))) {
-            return '';
-        }
-        if (defined('SHORTPIXEL_HIDE_API_KEY') && SHORTPIXEL_HIDE_API_KEY) {
-            return '';
-        }
-
-        $key = '';
-        if (defined('SHORTPIXEL_API_KEY')) {
-            $key = SHORTPIXEL_API_KEY;
-        } else {
-            $stored = get_option(self::SPIO_KEY_OPTION, null);
-            if (is_array($stored) && isset($stored['apiKey'])) {
-                $key = $stored['apiKey'];
-            } else {
-                $key = get_option(self::SPIO_KEY_OPTION_LEGACY, '');
-            }
-        }
-
-        $key = is_string($key) ? trim($key) : '';
-        return (20 === strlen($key)) ? $key : '';
-    }
-
-    /**
-     * The suggestion to use ShortPixel Image Optimizer's API key, shown in the account
-     * row (views/shortpixel-account.php) of the bulk page and the remove background and
+     * Whether to suggest ShortPixel Image Optimizer's API key in the account row
+     * (views/shortpixel-account.php) of the bulk page and the remove background and
      * upscale screens.
      *
-     * There is one only when all of this holds: no key is stored here, ShortPixel Image
-     * Optimizer is active with a key (getSpioApiKey()), the `emr/spio_key/suggest` filter
-     * agrees, and the API says that key is valid and on an Unlimited plan, the same
-     * condition saveAndVerify() puts on a key. The API is asked once per key and hour
-     * (transient SPIO_KEY_TRANSIENT, filter `emr/spio_key/ttl`); when it gives no usable
-     * answer (a network error), the "no" is kept for five minutes only, so the page does
-     * not wait for the API on every load. This check leaves the AI credits cache alone:
-     * it belongs to the key stored here.
-     *
-     * The key itself is never part of the answer; useSpioKey() reads it again on the
-     * server.
+     * True only when all of this holds: no key is stored here, the
+     * `emr/spio_key/suggest` filter agrees, and ShortPixel Image Optimizer is active
+     * with a key on an Unlimited plan (Integration\Spio::hasUnlimitedKey()), the same
+     * condition saveAndVerify() puts on a key. The plan is the one SPIO already knows:
+     * nothing is asked of the API and nothing is cached here.
      *
      * @hook filter emr/spio_key/suggest Whether to suggest the key at all. Default true.
-     * @hook filter emr/spio_key/ttl     Seconds the plan check is cached. Default one hour.
-     * @return array{masked: string}|false The masked key for display, or false.
+     * @return bool
      */
-    public function getSpioKeySuggestion()
+    public function hasSpioKeySuggestion()
     {
         if ($this->hasApiKey()) {
             return false;
         }
-        $key = $this->getSpioApiKey();
-        if ('' === $key || true !== apply_filters('emr/spio_key/suggest', true)) {
+        if (true !== apply_filters('emr/spio_key/suggest', true)) {
             return false;
         }
 
-        $cached = get_transient(self::SPIO_KEY_TRANSIENT);
-        if (is_array($cached) && isset($cached['key'], $cached['unlimited']) && hash_equals((string) $cached['key'], md5($key))) {
-            $unlimited = (bool) $cached['unlimited'];
-        } else {
-            $result    = $this->callApi($key, false, false);
-            $unlimited = ($result['valid'] && $result['unlimited']);
-            $ttl       = $result['answered'] ? (int) apply_filters('emr/spio_key/ttl', HOUR_IN_SECONDS) : 5 * MINUTE_IN_SECONDS;
-            set_transient(self::SPIO_KEY_TRANSIENT, array('key' => md5($key), 'unlimited' => $unlimited), max(60, $ttl));
-        }
-
-        if (! $unlimited) {
-            return false;
-        }
-
-        return array('masked' => substr($key, 0, 4) . str_repeat('*', 12) . substr($key, -4));
+        return Spio::getInstance()->hasUnlimitedKey();
     }
 
     /**
@@ -306,7 +230,7 @@ class ApiKeyManager
      */
     public function useSpioKey()
     {
-        $key = $this->getSpioApiKey();
+        $key = Spio::getInstance()->getApiKey();
         if ('' === $key) {
             return [
                 'success' => false,
@@ -314,22 +238,7 @@ class ApiKeyManager
             ];
         }
 
-        $result = $this->saveAndVerify($key);
-        if ($result['success']) {
-            delete_transient(self::SPIO_KEY_TRANSIENT);
-        }
-        return $result;
-    }
-
-    /**
-     * Drops the cached plan check of ShortPixel Image Optimizer's key (deactivation,
-     * uninstall).
-     *
-     * @return void
-     */
-    public function forgetSpioKeyCheck()
-    {
-        delete_transient(self::SPIO_KEY_TRANSIENT);
+        return $this->saveAndVerify($key);
     }
 
     /**
@@ -396,12 +305,11 @@ class ApiKeyManager
      * `unlimited` before reading the numbers. A missing remaining count is
      * computed from quota minus used, never below 0.
      *
-     * @param object $data  Decoded api-status.php answer.
-     * @param string $key   The key it was asked for (the cache is tied to it).
-     * @param bool   $cache Whether to store the credits in the transient. Default true.
+     * @param object $data Decoded api-status.php answer.
+     * @param string $key  The key it was asked for (the cache is tied to it).
      * @return array{unlimited: bool, quota: int, used: int, remaining: int}
      */
-    private function storeCredits($data, $key, $cache = true)
+    private function storeCredits($data, $key)
     {
         $quota     = isset($data->CaptionsCallsQuota) ? max(0, (int) $data->CaptionsCallsQuota) : 0;
         $used      = isset($data->CaptionsCallsMade) ? max(0, (int) $data->CaptionsCallsMade) : 0;
@@ -412,10 +320,8 @@ class ApiKeyManager
             'used'      => $used,
             'remaining' => max(0, $remaining),
         );
-        if ($cache) {
-            $ttl = (int) apply_filters('emr/ai_credits/ttl', 10 * MINUTE_IN_SECONDS);
-            set_transient(self::CREDITS_TRANSIENT, $credits + array('key' => md5($key)), max(60, $ttl));
-        }
+        $ttl = (int) apply_filters('emr/ai_credits/ttl', 10 * MINUTE_IN_SECONDS);
+        set_transient(self::CREDITS_TRANSIENT, $credits + array('key' => md5($key)), max(60, $ttl));
         return $credits;
     }
 
@@ -451,18 +357,13 @@ class ApiKeyManager
      *
      * @param string $key      The key to check.
      * @param bool   $validate Whether to send the domain-check fields (on save).
-     * @param bool   $cache    Whether to cache the AI credits of the answer. False for a
-     *                         key that is not the one stored here (getSpioKeySuggestion()).
-     * @return array{valid: bool, answered: bool, unlimited: bool, credits: array|false, message: string}
-     *         `answered`: the API gave a readable answer (also for a wrong key), as
-     *         opposed to a network error. `credits`: the AI credits from storeCredits()
-     *         for a valid key.
+     * @return array{valid: bool, unlimited: bool, credits: array|false, message: string}
+     *         `credits`: the AI credits from storeCredits() (also cached) for a valid key.
      */
-    private function callApi($key, $validate = false, $cache = true)
+    private function callApi($key, $validate = false)
     {
         $default = [
             'valid'     => false,
-            'answered'  => false,
             'unlimited' => false,
             'credits'   => false,
             'message'   => __('The API key could not be validated. Please check your internet connection and try again.', 'enable-media-replace'),
@@ -500,16 +401,14 @@ class ApiKeyManager
         }
 
         if ($data->Status->Code != 2) {
-            $default['answered'] = true;
-            $default['message']  = __('The API key is not correct. Please try again.', 'enable-media-replace');
+            $default['message'] = __('The API key is not correct. Please try again.', 'enable-media-replace');
             return $default;
         }
 
         return [
             'valid'     => true,
-            'answered'  => true,
             'unlimited' => property_exists($data, 'Unlimited') && $data->Unlimited == 'true',
-            'credits'   => $this->storeCredits($data, $key, $cache),
+            'credits'   => $this->storeCredits($data, $key),
             'message'   => '',
         ];
     }

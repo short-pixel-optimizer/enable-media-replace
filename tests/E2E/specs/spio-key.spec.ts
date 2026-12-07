@@ -1,12 +1,13 @@
 /**
  * The suggestion to use ShortPixel Image Optimizer's API key, in the account
  * row of the remove background, upscale and bulk screens
- * (views/shortpixel-account.php, ApiKeyManager::getSpioKeySuggestion()).
+ * (views/shortpixel-account.php, ApiKeyManager::hasSpioKeySuggestion()).
  *
- * ShortPixel Image Optimizer is not installed on the test site. The support
+ * ShortPixel Image Optimizer is not installed on the test site. A must-use
  * plugin stands in for it: with the option `emr_e2e_spio_key` set, the plugin
- * counts as active and holds that key (tests/E2E/mu-plugins/emr-e2e-support.php).
- * Whether the key is on an Unlimited plan is the mock API's answer.
+ * counts as active and its controllers answer that key on an Unlimited plan
+ * (tests/E2E/mu-plugins/emr-e2e-spio-stub.php); with `emr_e2e_spio_plan`
+ * 'limited', not on an Unlimited plan. The suggestion asks the API nothing.
  *
  *   - the suggestion on each of the three screens, with the masked key and
  *     without the key itself anywhere in the page;
@@ -55,12 +56,12 @@ test.describe('ShortPixel Image Optimizer key suggestion', () => {
 		await expect(suggestion(page)).toHaveCount(0);
 		await expect(screen.account.locator('> summary')).not.toContainText('ShortPixel Image Optimizer key available');
 
-		// The plan check of the suggestion, then the save with the domain check; the key travels server to API only.
+		// The suggestion asked the API nothing. The save did, with the domain check, as for a
+		// typed key; the key travels server to API only.
 		const status = await emr.mockRequests('api-status.php');
 		const forKey = status.filter((r) => (r.request as Record<string, string>).key === SPIO_KEY);
-		expect(forKey.length).toBeGreaterThanOrEqual(2);
-		expect(Object.keys(forKey[0].request as object)).toEqual(['key', 'host']);
-		expect(forKey.some((r) => 'DomainCheck' in (r.request as object))).toBe(true);
+		expect(forKey.length).toBeGreaterThanOrEqual(1);
+		expect(Object.keys(forKey[0].request as object), 'the first request for the key is the save').toEqual(['key', 'host', 'DomainCheck', 'Info']);
 	});
 
 	test('upscale and bulk show the same suggestion', async ({ page, emr }) => {
@@ -102,7 +103,7 @@ test.describe('ShortPixel Image Optimizer key suggestion', () => {
 	});
 
 	test('no suggestion for a key that is not on an Unlimited plan', async ({ page, emr }) => {
-		await emr.mock({ unlimited: 'false' });
+		await emr.setOption('emr_e2e_spio_plan', 'limited');
 		await emr.setOption('emr_e2e_spio_key', SPIO_KEY);
 		const screen = new RemoveBackgroundScreen(page);
 		await screen.goto(emr.seed.attachment_id);
@@ -112,6 +113,7 @@ test.describe('ShortPixel Image Optimizer key suggestion', () => {
 		await expect(suggestion(page)).toHaveCount(0);
 		await expect(useButton(page)).toHaveCount(0);
 		await expect(screen.account.locator('> summary')).not.toContainText('ShortPixel Image Optimizer key available');
+		expect(await emr.mockRequests('api-status.php'), 'the plan is the one ShortPixel Image Optimizer knows: no request').toEqual([]);
 	});
 
 	test('no suggestion without ShortPixel Image Optimizer', async ({ page, emr }) => {
@@ -121,6 +123,6 @@ test.describe('ShortPixel Image Optimizer key suggestion', () => {
 		await expect(screen.account).not.toHaveAttribute('open', '');
 		await expect(suggestion(page)).toHaveCount(0);
 		const status = await emr.mockRequests('api-status.php');
-		expect(status, 'no key, no plan check').toEqual([]);
+		expect(status, 'no key, no request').toEqual([]);
 	});
 });

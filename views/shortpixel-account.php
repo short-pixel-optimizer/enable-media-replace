@@ -24,9 +24,10 @@
  *   and the UTM campaign of the sign-up link. Set it before the include.
  *
  * Without a stored key, when ShortPixel Image Optimizer is active with a key on an
- * Unlimited plan (ApiKeyManager::getSpioKeySuggestion()): the row is open on every
+ * Unlimited plan (ApiKeyManager::hasSpioKeySuggestion()): the row is open on every
  * screen, its summary says "ShortPixel Image Optimizer key available", and the
- * `#emr-spio-key-suggestion` box above the form shows the masked key and "Use this key"
+ * `#emr-spio-key-suggestion` box above the form shows the key (Integration\Spio::getApiKey()),
+ * masked here to its first and last four characters, and "Use this key"
  * (`#emr-use-spio-key`), which posts to `emr_use_spio_api_key` without a key: the
  * server reads it.
  *
@@ -40,6 +41,7 @@
 namespace EnableMediaReplace;
 
 use EnableMediaReplace\ApiKeyManager;
+use EnableMediaReplace\Integration\Spio;
 
 if (! defined('ABSPATH')) {
 	exit; // Exit if accessed directly.
@@ -55,7 +57,9 @@ $emr_key_manager = ApiKeyManager::getInstance();
 $emr_has_api_key = $emr_key_manager->hasApiKey();
 $emr_credits     = $emr_has_api_key ? $emr_key_manager->getAiCredits() : false;
 // ShortPixel Image Optimizer's key, when that plugin is active with a key on an Unlimited plan and none is stored here.
-$emr_spio_key    = $emr_has_api_key ? false : $emr_key_manager->getSpioKeySuggestion();
+$emr_spio_key    = $emr_key_manager->hasSpioKeySuggestion() ? Spio::getInstance()->getApiKey() : false;
+// Shown masked only: the first and last four characters.
+$emr_spio_masked = (false !== $emr_spio_key) ? substr($emr_spio_key, 0, 4) . str_repeat('*', max(0, strlen($emr_spio_key) - 8)) . substr($emr_spio_key, -4) : '';
 $emr_signup_url  = 'https://shortpixel.com/free-sign-up?utm_source=plugin&utm_medium=emr&utm_campaign=' . ($emr_is_bulk ? 'emr_bulk' : 'emr_' . $emr_context);
 $emr_confirm     = $emr_is_bulk
 	? __('Remove the API key? Bulk Enhance will stop working until you add one.', 'enable-media-replace')
@@ -123,7 +127,7 @@ wp_enqueue_script('emr_shortpixel_account');
 							printf(
 								/* translators: %s: the API key, partly masked. */
 								esc_html__('ShortPixel Image Optimizer is active on this site and its API key (%s) is on an Unlimited plan. You can use the same key here for background removal and image upscale.', 'enable-media-replace'),
-								'<code class="emr-sp-suggestion-key">' . esc_html($emr_spio_key['masked']) . '</code>'
+								'<code class="emr-sp-suggestion-key">' . esc_html($emr_spio_masked) . '</code>'
 							);
 							?>
 						</p>

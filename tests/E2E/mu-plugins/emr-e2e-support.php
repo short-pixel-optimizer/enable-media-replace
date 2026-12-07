@@ -41,8 +41,10 @@
  *   inside the promo banner's campaign window; without it "now" is outside,
  *   whatever the date)
  *   (option emr_e2e_spio_key, set through POST option: a 20-character key;
- *   ShortPixel Image Optimizer then counts as active with that key, for the
- *   key suggestion of the account row)
+ *   ShortPixel Image Optimizer then counts as active with that key on an
+ *   Unlimited plan, for the key suggestion of the account row; option
+ *   emr_e2e_spio_plan 'limited': not on an Unlimited plan. See
+ *   emr-e2e-spio-stub.php)
  *   (option emr_e2e_foreign_notice, set through POST option: prints an
  *   admin notice with its own form and "Dismiss" submit input, as other
  *   plugins do, above the forms of every admin screen)
@@ -167,25 +169,6 @@ add_filter( 'emr/promo_banner/in_window', 'emr_e2e_promo_window', 999 );
 add_filter( 'use_block_editor_for_post_type', 'emr_e2e_use_block_editor', 999 );
 
 /**
- * A stand-in for ShortPixel Image Optimizer with an API key: with the option
- * `emr_e2e_spio_key` set to a key, the plugin counts as active (filter
- * emr/spio_key/active) and its `spio_key` option answers that key, which is
- * all ApiKeyManager::getSpioApiKey() reads. Whether the key is on an
- * Unlimited plan is the mock API's answer (knob `unlimited`). The seed
- * removes the option and the cached plan check.
- */
-function emr_e2e_spio_active( $active ) {
-	return ( '' !== (string) get_option( 'emr_e2e_spio_key', '' ) ) ? true : $active;
-}
-add_filter( 'emr/spio_key/active', 'emr_e2e_spio_active', 999 );
-
-function emr_e2e_spio_key_option( $value ) {
-	$key = (string) get_option( 'emr_e2e_spio_key', '' );
-	return ( '' !== $key ) ? array( 'apiKey' => $key, 'verifiedKey' => true ) : $value;
-}
-add_filter( 'pre_option_spio_key', 'emr_e2e_spio_key_option', 999 );
-
-/**
  * A stand-in for a plugin whose admin notice carries its own form: with the
  * option `emr_e2e_foreign_notice` set, every admin screen prints a notice
  * with a "Dismiss" submit input. WordPress moves notices under the screen's
@@ -304,7 +287,7 @@ function emr_e2e_apply_seed() {
 	delete_option( 'emr_e2e_promo_window' );
 	delete_option( 'emr_e2e_foreign_notice' );
 	delete_option( 'emr_e2e_spio_key' );
-	delete_transient( 'emr_spio_key_check' ); // ApiKeyManager::SPIO_KEY_TRANSIENT
+	delete_option( 'emr_e2e_spio_plan' );
 	delete_option( 'emr-promo-banner' ); // PromoBanner::optionNameFor( EnableMediaReplacePlugin::PROMO_PREFIX )
 
 	$previous = (array) get_option( EMR_E2E_SEED_OPTION, array() );
