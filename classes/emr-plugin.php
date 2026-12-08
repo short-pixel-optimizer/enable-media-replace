@@ -142,7 +142,8 @@ class EnableMediaReplacePlugin
     }
 
     /**
-     * `admin_init` callback: fills the feature flags and loads the AJAX handlers.
+     * `admin_init` callback: fills the feature flags, loads the AJAX handlers
+     * and registers the DebugController (admin-post.php fires admin_init too).
      *
      * Also called from useFeature() when the flags are still empty, which
      * happens outside admin requests.
@@ -170,6 +171,9 @@ class EnableMediaReplacePlugin
 
         // Load Submodules
         new Ajax();
+
+        // EMR's view on SPIO's Debug tab and its admin-post actions (registers once per request).
+        \EnableMediaReplace\Controller\DebugController::getInstance()->register();
     }
 
     /**

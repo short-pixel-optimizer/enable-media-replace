@@ -152,6 +152,9 @@ classes/
     ReplaceController.php  - the replace flow (source/target, copy, metadata, replacer, dates, cache)
     MediaLibraryFilterController.php - the Bulk Enhance filter of the Media Library (list and grid dropdown, query on the marker meta)
     RemoteNoticeController.php - remote notices from api.shortpixel.com
+    DebugController.php    - EMR's view on SPIO's Debug tab (hooks shortpixel/settings/debug/sections) and its
+                             debug actions (reset queue, processor key, reset / trigger notices) on
+                             admin_post_emr_debug_<name>, one nonce per action, manage_options
     Bulk/                  - the bulk queue, ported from SPIO's queue layer (PSR-4, autoloaded)
       BulkAjaxController.php - wp_ajax_emr_bulk_process / _request / _settings, the two-tab processor key
       CronController.php   - WP-Cron ticks (event emr_bulk_cron) while the background_process setting is on
@@ -173,6 +176,7 @@ classes/
     RemoveBackgroundViewController.php - the remove-background screen and POST handler
     UpscaleViewController.php          - the upscale screen and POST handler (subclass: own template and nonce)
     BulkViewController.php             - the visible Media > Bulk Enhance page (slug emr-bulk, manage_options)
+    DebugViewController.php            - renders views/debug/view-debug.php inside SPIO's Debug tab (SPIO's markup and styles)
   ajax.php                 - wp_ajax_emr_remove_background (also the upscale preview) / _save_api_key / _delete_api_key;
                              registers the bulk actions on BulkAjaxController::getInstance()
   api.php                  - the remove-background and upscale API client
