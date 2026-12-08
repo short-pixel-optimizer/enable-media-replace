@@ -493,9 +493,10 @@ class FileModel
    * Tells whether the path denotes a file rather than a directory.
    *
    * Virtual files are files. An existing path is a file when is_file()
-   * says so. A missing path is treated as a potential file unless it is
-   * `.`/`..` or an existing directory, because the model allows files
-   * that are created later. Guards against a directory path being passed
+   * says so. A path that does not exist, or that counts as restricted
+   * (exists() is then false even when the file is on disk), is treated as
+   * a file unless it is `.`/`..` or a directory, because the model allows
+   * files that are created later. Guards against a directory path being passed
    * to the model by mistake.
    *
    * @return bool
@@ -526,7 +527,7 @@ class FileModel
          {
             $this->is_file = false;
          }
-         else if (! file_exists($this->fullpath) && ! is_dir($this->fullpath))
+         else if (! is_dir($this->fullpath)) // a missing path, or a restricted one PHP can still reach
          {
               $this->is_file = true;
          }
@@ -1004,18 +1005,48 @@ class FileModel
 	}
 
   /**
-   * Tells whether the path falls outside PHP's open_basedir, in which
-   * case file functions would raise warnings; such a path is most likely
-   * relative. Cached in $is_restricted (see the class @todo). The verdict
-   * passes through `shortpixel/file/basedir_check` so hosts with symlinked
-   * layouts can override a false positive.
+   * Tells whether a path is outside PHP's open_basedir, so that file
+   * functions on it would fail with an "open_basedir restriction" warning.
+   * Without open_basedir nothing is restricted.
+   *
+   * The check follows PHP's own (php_check_open_basedir()) as closely as
+   * plain PHP can:
+   * - The path is resolved first: realpath() on the path or, for a path that
+   *   does not exist yet, on its nearest existing parent, with the missing
+   *   part appended. Symlinks are followed, so a web root reached through a
+   *   symlink (`/var/services/web` for `/volume1/web` on a Synology, for
+   *   example) is compared under the spelling PHP compares. realpath() is
+   *   itself subject to open_basedir, so a parent PHP may not read cannot be
+   *   resolved and the path counts as restricted.
+   * - Each open_basedir entry is resolved the same way (this also turns `.`
+   *   into the working directory) and must be a prefix of the resolved path.
+   *   As in PHP an entry is a prefix, not a directory name: `/var/www`
+   *   also allows `/var/www2`; `/var/www/` allows only the directory.
+   * - Entries are split on PATH_SEPARATOR (`:`, or `;` on Windows), so a
+   *   drive letter (`C:\inetpub`) is not cut in two. Empty entries are
+   *   ignored. On Windows the comparison ignores case, as PHP's does.
+   * - A relative path is restricted: PHP would resolve it against the
+   *   working directory, which is not where the module's paths are meant to
+   *   be; callers then try relativeToFullPath().
+   *
+   * Why resolve instead of comparing the text: PHP compares resolved paths,
+   * so a path spelled differently from its entry can be allowed. Counted as
+   * restricted, such a path makes exists() false for a file that is there,
+   * and the callers then treat existing files as missing.
+   *
+   * Known limit: a symlink inside an allowed directory that points outside
+   * open_basedir counts as allowed. realpath() cannot resolve it, so the
+   * check falls back to its parent, which is allowed. PHP still refuses the
+   * file, so file functions on it fail with a warning, as they did before.
+   *
+   * Cached in $is_restricted (see the class @todo about its initial value).
+   *
+   * The verdict passes through `shortpixel/file/basedir_check`, for hosts
+   * where this check still gets it wrong.
    *
    * @param string $path Path to test.
-   * @return bool
+   * @return bool True when the path is outside open_basedir.
    */
-  /** Check if path is allowed within openbasedir restrictions. This is an attempt to limit notices in file funtions if so.  Most likely the path will be relative in that case.
-  * @param String Path as String
-  */
   private function fileIsRestricted($path)
   {
      if (! is_null($this->is_restricted))
@@ -1031,18 +1062,62 @@ class FileModel
      }
 
      $restricted = true;
-     $basedirs = preg_split('/:|;/i', $basedir);
 
-     foreach($basedirs as $basepath)
+     // Resolve the path, or its nearest existing parent plus the missing part.
+     $resolved = false;
+     // Absolute: a leading slash, or a drive letter on Windows. Not path_is_absolute(): it calls
+     // realpath() without @, which warns for a path outside open_basedir.
+     if (is_string($path) && 1 === preg_match('#^([a-zA-Z]:)?[/\\\\]#', $path))
      {
-          if (strpos($path, $basepath) !== false)
-          {
-             $restricted = false;
-             break;
-          }
+        $existing = $path;
+        $missing = '';
+        while (false === ($real = @realpath($existing)))
+        {
+           $parent = dirname($existing);
+           if ($parent === $existing) // reached the root, nothing could be resolved.
+           {
+              break;
+           }
+           $missing = '/' . basename($existing) . $missing;
+           $existing = $parent;
+        }
+
+        if (false !== $real)
+        {
+           $resolved = wp_normalize_path(rtrim($real, '/\\') . $missing);
+        }
      }
 
-     // Allow this to be overridden due to specific server configs ( ie symlinks ) might get this flagged falsely.
+     if (false !== $resolved)
+     {
+        $ignoreCase = ('\\' === DIRECTORY_SEPARATOR);
+        foreach (explode(PATH_SEPARATOR, $basedir) as $basepath)
+        {
+           if ('' === $basepath)
+           {
+              continue;
+           }
+
+           $realbase = @realpath($basepath);
+           $entry = wp_normalize_path(false !== $realbase ? $realbase : $basepath);
+           // An entry that ends with a slash names a directory only; realpath() drops that slash.
+           if (in_array(substr($basepath, -1), array('/', '\\'), true))
+           {
+              $entry = trailingslashit($entry);
+           }
+
+           // The trailing slash lets `/var/www/` match the directory `/var/www` itself.
+           $candidate = trailingslashit($resolved);
+           $position = $ignoreCase ? stripos($candidate, $entry) : strpos($candidate, $entry);
+           if (0 === $position)
+           {
+              $restricted = false;
+              break;
+           }
+        }
+     }
+
+     // Hosts where the check above is still wrong can override the verdict.
      $restricted = apply_filters('emr/file/basedir_check', $restricted);
 
      $this->is_restricted = $restricted;

@@ -36,6 +36,7 @@ require_once dirname( __DIR__ ) . '/SpioTestDoubles.php';
 
 use EnableMediaReplace\ViewController;
 use EnableMediaReplace\ViewController\RemoveBackGroundViewController;
+use EnableMediaReplace\Controller\ReplaceController;
 use EnableMediaReplace\FileSystem\Model\File\FileModel;
 use EnableMediaReplace\ApiKeyManager;
 
@@ -676,6 +677,50 @@ class RemoveBackgroundViewControllerTest extends WP_UnitTestCase {
 		$this->assertGreaterThanOrEqual( strtotime( '-1 minute', current_time( 'timestamp' ) ), strtotime( $post->post_modified ) );
 		$this->assertSame( '2001-02-03 04:05:06', $post->post_date, 'TIME_UPDATEMODIFIED keeps the post date.' );
 		$this->assertSame( emr()->uiHelper()->getSuccesRedirect( $id ), $controller->getView()->postUrl );
+	}
+
+	/**
+	 * When ReplaceController::run() returns false, loadPost() ends on the
+	 * error screen with the controller's error, not on the success screen.
+	 * The downloaded result is removed on `wp_handle_replace`, the action
+	 * run() fires first, so the copy into the target folder fails: the
+	 * attachment keeps its file.
+	 */
+	public function test_load_post_shows_the_replace_controllers_error_when_run_returns_false() {
+		$id       = $this->upload();
+		$file     = get_attached_file( $id );
+		$original = md5_file( $file );
+		$this->mock->setKnob( 'resultBytes', $this->other_jpeg_bytes() );
+		$this->valid_post( $id );
+		$controller = new EMR_TestRemoveBackgroundViewController();
+		$before     = $this->track_temp_files();
+		$removed    = array();
+		$this->add_hook(
+			'wp_handle_replace',
+			function () use ( $before, &$removed ) {
+				$now = glob( get_temp_dir() . '*' );
+				foreach ( array_diff( $now ? $now : array(), $before ) as $downloaded ) {
+					if ( is_file( $downloaded ) ) {
+						unlink( $downloaded );
+						$removed[] = $downloaded;
+					}
+				}
+			}
+		);
+
+		$exit = $this->expect_exit( array( $controller, 'loadPost' ) );
+		$this->untrack( $before );
+
+		$this->assertCount( 1, $removed, 'Precondition: the result was downloaded, and removed before the copy.' );
+		$this->assertSame( 'error', $exit->template );
+		$this->assertSame( ReplaceController::ERROR_COPY_FAILED, $exit->getCode() );
+		$this->assertSame( 22, $controller->lastError, 'The code is the controller\'s, as an integer.' );
+		$this->assertSame( array(), $controller->lastErrorData, 'With the controller\'s error data.' );
+		$this->assertSame( 1, $controller->errorCalls );
+		$this->assertFalse( $controller->successCalled );
+		$this->assertSame( 'Copying replacement file to destination failed', $controller->getView()->errorMessage );
+		$this->assertFileExists( $file, 'The attachment keeps its file.' );
+		$this->assertSame( $original, md5_file( $file ) );
 	}
 
 	/*

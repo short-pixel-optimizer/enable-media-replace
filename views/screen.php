@@ -22,7 +22,9 @@
  *
  * Form: POST, multipart, to UIHelper::getFormUrl() (action
  * `media_replace_upload`), handled by UploadViewController::load().
- * Nonce: action `media_replace_upload`, field `emr_nonce`. Inputs:
+ * Nonce: action `media_replace_upload`, field `emr_nonce`. A second nonce, action
+ * `media-form`, field `_wpnonce`, is the one core's upload form posts: EMR does not
+ * verify it, callbacks of other plugins on `wp_handle_upload_prefilter` may. Inputs:
  * - ID (hidden) attachment id
  * - userfile (file input, rendered by UIHelper::getPreviewImage/getPreviewFile with `is_upload`)
  * - remove_after_progress (checkbox, only when background removal is possible and
@@ -117,6 +119,9 @@ $uiHelper = emr()->uiHelper();
 
 	<form enctype="multipart/form-data" method="POST" action="<?php echo esc_url($formurl); ?>">
 		<?php wp_nonce_field('media_replace_upload', 'emr_nonce'); ?>
+    <?php  // This nonce mimicks the WP Upload form nonce for filtering plugins who check this 
+          wp_nonce_field('media-form', '_wpnonce'); 
+    ?> 
 
 <div class='editor-wrapper'>
     <section class='image_chooser wrapper'>

@@ -15,7 +15,8 @@
  * needed to tell the two sites apart: one matching row per meta table.
  *
  * The guard: ReplaceController::getNewTargetLocation() refuses, on the main
- * site of a network, any new location that resolves to `<basedir>sites...`
+ * site of a network, any new location that resolves into `<basedir>sites/`
+ * (whole segment, any case, symlinks resolved)
  * (ERROR_DIRECTORY_SECURITY, with `path` and `basedir` as error data). On a
  * subsite the base directory is already `uploads/sites/N`, so the
  * traversal check confines every location to that subsite's own folder.
@@ -320,26 +321,98 @@ class MultisiteReplaceTest extends EMR_IntegrationTestCase {
 	}
 
 	/**
-	 * The guard is a prefix match on `<basedir>sites` (documented on
-	 * getNewTargetLocation()): a main-site folder whose name only STARTS
-	 * with `sites` is refused too, while a `sites` folder deeper in the
-	 * tree is accepted.
+	 * The guard compares the whole `sites` segment at the top of uploads
+	 * (documented on getNewTargetLocation()): a main-site folder whose name
+	 * only starts with `sites` is accepted, and so is a `sites` folder
+	 * deeper in the tree.
 	 */
-	public function test_on_the_main_site_the_guard_matches_the_sites_prefix_at_the_top_of_uploads_only() {
+	public function test_on_the_main_site_the_guard_matches_the_whole_sites_segment_at_the_top_of_uploads_only() {
 		$id        = $this->uploadJpeg( 'emr-ms-prefix-' . $this->token() . '.jpg', 400, 300 );
 		$base      = $this->baseDir();
 		$real_base = trailingslashit( realpath( $base ) );
+		$this->assertDirectoryDoesNotExist( $base . '/sites-archive', 'Precondition: no sites-archive folder.' );
 
-		$refused = $this->setupNewLocation( $id, 'sites-archive/1987', 'emr-ms-prefix.jpg' );
-		$this->assertFalse( $this->lastSetup, 'A top-level folder named sites-archive is refused.' );
-		$this->assertSame( ReplaceController::ERROR_DIRECTORY_SECURITY, $refused->returnLastError() );
+		foreach ( array( 'sites-archive/1987', 'SITES-archive/1987', 'sites2/1987' ) as $location ) {
+			$accepted = $this->setupNewLocation( $id, $location, 'emr-ms-prefix.jpg' );
+			$this->assertTrue( $this->lastSetup, "'$location' is accepted." );
+			$this->assertNull( $accepted->returnLastError() );
+			$this->assertSame( $real_base . $location . '/emr-ms-prefix.jpg', $this->targetPath( $accepted ) );
+		}
 
-		$deep = 'emr-ms-gallery-' . $this->token() . '/sites/1987';
+		$deep     = 'emr-ms-gallery-' . $this->token() . '/sites/1987';
 		$accepted = $this->setupNewLocation( $id, $deep, 'emr-ms-prefix.jpg' );
 		$this->assertTrue( $this->lastSetup, 'A sites folder below another folder is accepted.' );
 		$this->assertNull( $accepted->returnLastError() );
 		$this->assertSame( $real_base . $deep . '/emr-ms-prefix.jpg', $this->targetPath( $accepted ) );
 		$this->assertDirectoryDoesNotExist( $base . '/' . dirname( dirname( $deep ) ), 'setupParams() creates no folder.' );
+		$this->assertDirectoryDoesNotExist( $base . '/sites-archive', 'setupParams() creates no folder.' );
+	}
+
+	/**
+	 * A symlink in the main site's uploads that points into a subsite's
+	 * folder is resolved before the guard: a location through it is
+	 * refused, with the resolved path in the error data, also when the
+	 * folders below the link do not exist yet. A location through a link
+	 * that points elsewhere in the main site's uploads is accepted.
+	 */
+	public function test_on_the_main_site_a_symlink_into_a_subsite_folder_is_refused() {
+		$blog      = $this->newSite();
+		$id        = $this->uploadJpeg( 'emr-ms-link-' . $this->token() . '.jpg', 400, 300 );
+		$path      = get_attached_file( $id );
+		$md5       = md5_file( $path );
+		$base      = $this->baseDir();
+		$real_base = trailingslashit( realpath( $base ) );
+		$token     = $this->token();
+		$into_site = $base . '/emr-ms-link-site-' . $token;
+		$into_main = $base . '/emr-ms-link-main-' . $token;
+		$main_dir  = $base . '/emr-ms-link-target-' . $token;
+		$this->assertTrue( is_main_site(), 'Precondition: the main site.' );
+		$this->assertTrue( wp_mkdir_p( $main_dir ) );
+		$this->assertDirectoryExists( $real_base . 'sites/' . $blog, 'Precondition: the subsite folder exists.' );
+
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( ! @symlink( $real_base . 'sites/' . $blog, $into_site ) || ! @symlink( $main_dir, $into_main ) ) {
+			@unlink( $into_site ); // phpcs:ignore
+			rmdir( $main_dir );
+			$this->markTestSkipped( 'The filesystem does not allow creating a symlink.' );
+		}
+
+		try {
+			$this->assertSame( $real_base . 'sites/' . $blog, realpath( $into_site ), 'Sentinel: the link points into the subsite folder.' );
+
+			$cases = array(
+				wp_basename( $into_site )           => $real_base . 'sites/' . $blog . '/',
+				wp_basename( $into_site ) . '/1987' => $real_base . 'sites/' . $blog . '/1987/',
+			);
+			foreach ( $cases as $location => $resolved ) {
+				$controller = $this->setupNewLocation( $id, $location, 'emr-ms-link.jpg' );
+
+				$this->assertFalse( $this->lastSetup, "'$location' is refused." );
+				$this->assertSame( 24, $controller->returnLastError(), "'$location' gives ERROR_DIRECTORY_SECURITY." );
+				$this->assertSame(
+					array(
+						'path'    => $resolved,
+						'basedir' => $real_base,
+					),
+					$controller->returnLastErrorData(),
+					"'$location' reports the resolved path."
+				);
+			}
+			$this->assertDirectoryDoesNotExist( $real_base . 'sites/' . $blog . '/1987', 'No folder is created in the subsite.' );
+
+			$location = wp_basename( $into_main ) . '/1987';
+			$accepted = $this->setupNewLocation( $id, $location, 'emr-ms-link.jpg' );
+			$this->assertTrue( $this->lastSetup, 'A link inside the main site is accepted.' );
+			$this->assertNull( $accepted->returnLastError() );
+			$this->assertSame( $real_base . $location . '/emr-ms-link.jpg', $this->targetPath( $accepted ), 'The target keeps the spelling as typed.' );
+
+			$this->assertSame( $path, get_attached_file( $id ), 'The attachment is untouched.' );
+			$this->assertSame( $md5, md5_file( $path ) );
+		} finally {
+			unlink( $into_site ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+			unlink( $into_main ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+			rmdir( $main_dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		}
 	}
 
 	/**
@@ -378,22 +451,16 @@ class MultisiteReplaceTest extends EMR_IntegrationTestCase {
 	}
 
 	/**
-	 * The guard reads the main-site flag from EnvHelper, which computes its
-	 * flags once per request (EnvHelper::setWP() in the constructor) and
-	 * never refreshes them. When the helper was first built while a subsite
-	 * was current and the code then switches to the main site with
-	 * switch_to_blog() / restore_current_blog(), getNewTargetLocation()
-	 * still sees `is_mainsite` false and accepts a main-site location
-	 * inside `sites/N/`, so a main-site file can be moved into a subsite's
-	 * uploads folder. The guard should ask is_main_site() at call time.
-	 *
-	 * How to recognise the fix: setupParams() returns false with
-	 * ERROR_DIRECTORY_SECURITY, and the assertions on the accepted target
-	 * fail.
+	 * The guard asks is_main_site() when it runs, not the flags EnvHelper
+	 * computes once per request: with the helper first built on a subsite
+	 * and the main site current again (switch_to_blog() /
+	 * restore_current_blog(), no singleton reset), a main-site location
+	 * inside `sites/N/` is still refused.
 	 */
-	public function test_the_main_site_guard_uses_the_flag_cached_on_a_subsite_pinned_for_deferred_fix() {
+	public function test_the_main_site_guard_reads_is_main_site_at_call_time_not_the_cached_flag() {
 		$blog = $this->newSite();
 		$id   = $this->uploadJpeg( 'emr-ms-stale-' . $this->token() . '.jpg', 400, 300 );
+		$path = get_attached_file( $id );
 		$base = $this->baseDir();
 		$this->enterSite( $blog );
 		$this->assertFalse( emr()->env()->is_mainsite, 'Sentinel: the helper is built on the subsite.' );
@@ -403,8 +470,47 @@ class MultisiteReplaceTest extends EMR_IntegrationTestCase {
 
 		$controller = $this->setupNewLocation( $id, 'sites/' . $blog . '/1987', 'emr-ms-stale.jpg' );
 
-		$this->assertTrue( $this->lastSetup, 'Pinned: the main-site location inside sites/ is accepted.' );
-		$this->assertNull( $controller->returnLastError() );
-		$this->assertSame( trailingslashit( realpath( $base ) ) . 'sites/' . $blog . '/1987/emr-ms-stale.jpg', $this->targetPath( $controller ) );
+		$this->assertFalse( $this->lastSetup, 'The main-site location inside sites/ is refused.' );
+		$this->assertSame( ReplaceController::ERROR_DIRECTORY_SECURITY, $controller->returnLastError() );
+		$this->assertSame( $path, get_attached_file( $id ), 'The attachment is untouched.' );
+	}
+
+	/**
+	 * The guard ignores case: on a case-insensitive filesystem (macOS,
+	 * Windows) `SITES/N` is the folder `sites/N` of subsite N. Every
+	 * spelling is refused with ERROR_DIRECTORY_SECURITY, and no folder is
+	 * created.
+	 */
+	public function test_on_the_main_site_a_sites_location_in_any_case_is_refused() {
+		$blog      = $this->newSite();
+		$id        = $this->uploadJpeg( 'emr-ms-case-' . $this->token() . '.jpg', 400, 300 );
+		$path      = get_attached_file( $id );
+		$md5       = md5_file( $path );
+		$base      = $this->baseDir();
+		$real_base = trailingslashit( realpath( $base ) );
+		$this->assertTrue( is_main_site(), 'Precondition: the main site.' );
+
+		$cases = array(
+			'SITES/' . $blog           => $real_base . 'SITES/' . $blog . '/',
+			'Sites/' . $blog           => $real_base . 'Sites/' . $blog . '/',
+			'sItEs/' . $blog . '/2026' => $real_base . 'sItEs/' . $blog . '/2026/',
+		);
+		foreach ( $cases as $location => $resolved ) {
+			$controller = $this->setupNewLocation( $id, $location, 'emr-ms-case.jpg' );
+
+			$this->assertFalse( $this->lastSetup, "'$location' is refused." );
+			$this->assertSame( 24, $controller->returnLastError(), "'$location' gives ERROR_DIRECTORY_SECURITY." );
+			$this->assertSame(
+				array(
+					'path'    => $resolved,
+					'basedir' => $real_base,
+				),
+				$controller->returnLastErrorData()
+			);
+		}
+		$this->assertSame( $path, get_attached_file( $id ), 'The attachment is untouched.' );
+		$this->assertSame( $md5, md5_file( $path ) );
+		$this->assertDirectoryDoesNotExist( $base . '/SITES', 'No folder is created.' );
+		$this->assertDirectoryDoesNotExist( $base . '/sItEs' );
 	}
 }

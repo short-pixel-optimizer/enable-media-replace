@@ -205,6 +205,9 @@ add_filter( 'emr/feature/remote_notice', 'emr_e2e_feature_remote_notice', 999 );
  *               for any other SVG.
  *   'reject'    the prefilter refuses every SVG with an error message, as a
  *               sanitizer does for a file it cannot clean.
+ *   'nonce'     as 'sanitize', but the prefilter first verifies the nonce of
+ *               core's upload form (`_wpnonce` for the action `media-form`),
+ *               as SVG Support does, and refuses the file without it.
  */
 function emr_e2e_svg_mode() {
 	return (string) get_option( EMR_E2E_SVG_OPTION, '' );
@@ -240,6 +243,13 @@ function emr_e2e_svg_prefilter( $file ) {
 	if ( 'reject' === $mode ) {
 		$file['error'] = 'This SVG could not be safely imported.';
 		return $file;
+	}
+	if ( 'nonce' === $mode ) {
+		$nonce = isset( $_REQUEST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['_wpnonce'] ) ) : '';
+		if ( 1 !== wp_verify_nonce( $nonce, 'media-form' ) ) {
+			$file['error'] = 'The upload nonce is missing or invalid.';
+			return $file;
+		}
 	}
 	$clean = preg_replace( '#<script\b.*?</script>#is', '', (string) file_get_contents( $file['tmp_name'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 	file_put_contents( $file['tmp_name'], $clean ); // phpcs:ignore WordPress.WP.AlternativeFunctions

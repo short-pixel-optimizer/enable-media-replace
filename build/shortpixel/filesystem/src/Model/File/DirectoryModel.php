@@ -28,14 +28,6 @@ use EnableMediaReplace\ShortpixelLogger\ShortPixelLogger as Log;
  *
  * Hooks fired by this class:
  * - filter `shortpixel/file/basedir_check` (fileIsRestricted())
- *
- * @todo check() calls `chmod($this->path, $this->permission)` when the
- *       directory exists but is not writable; the property is named
- *       $new_directory_permission, so chmod() receives null and sets mode
- *       0 before the following chmod() restores 0755. It then re-reads
- *       the cached is_writable value, so the method reports failure even
- *       when the chmod helped. Suggested fix: use $new_directory_permission
- *       and reset $is_writable before testing again.
  */
 /* Model for Directories
 *
@@ -142,6 +134,9 @@ class DirectoryModel
         $this->is_readable = true; // assume
         $this->exists = true;
       }
+      else {
+        $this->is_virtual = false;
+      }
 
       if( false == $this->is_virtual() && true === $this->fileIsRestricted($path) )
       {
@@ -150,13 +145,11 @@ class DirectoryModel
          $this->is_writable = false;
          $this->is_restricted = true;
       }
-      else {
-        $this->is_virtual = false;
-      }
 
-      if (false === $this->is_virtual() &&
-          false === $this->is_restricted &&
-          false === is_dir($path)
+
+      // A restricted path is not looked up on disk (file functions would warn there); its file
+      // name is recognised by the extension only.
+      if (false === $this->is_virtual() && (true === $this->is_restricted || false === is_dir($path))
           ) // path is wrong, *or* simply doesn't exist.
       {
         /* Test for file input.
@@ -169,7 +162,7 @@ class DirectoryModel
         {
           $path = $pathinfo['dirname'];
         }
-        elseif (is_file($path))
+        elseif (false === $this->is_restricted && is_file($path))
           $path = dirname($path);
       }
 
@@ -406,20 +399,48 @@ class DirectoryModel
   }
 
   /**
-   * Tells whether a path falls outside PHP's open_basedir, in which case
-   * file functions would raise warnings. Without open_basedir nothing is
-   * restricted. The result passes through `shortpixel/file/basedir_check`
-   * so hosts with symlinked layouts can override a false positive.
+   * Tells whether a path is outside PHP's open_basedir, so that file
+   * functions on it would fail with an "open_basedir restriction" warning.
+   * Without open_basedir nothing is restricted.
+   *
+   * The check follows PHP's own (php_check_open_basedir()) as closely as
+   * plain PHP can:
+   * - The path is resolved first: realpath() on the path or, for a path that
+   *   does not exist yet, on its nearest existing parent, with the missing
+   *   part appended. Symlinks are followed, so a web root reached through a
+   *   symlink (`/var/services/web` for `/volume1/web` on a Synology, for
+   *   example) is compared under the spelling PHP compares. realpath() is
+   *   itself subject to open_basedir, so a parent PHP may not read cannot be
+   *   resolved and the path counts as restricted.
+   * - Each open_basedir entry is resolved the same way (this also turns `.`
+   *   into the working directory) and must be a prefix of the resolved path.
+   *   As in PHP an entry is a prefix, not a directory name: `/var/www`
+   *   also allows `/var/www2`; `/var/www/` allows only the directory.
+   * - Entries are split on PATH_SEPARATOR (`:`, or `;` on Windows), so a
+   *   drive letter (`C:\inetpub`) is not cut in two. Empty entries are
+   *   ignored. On Windows the comparison ignores case, as PHP's does.
+   * - A relative path is restricted: PHP would resolve it against the
+   *   working directory, which is not where the module's paths are meant to
+   *   be; callers then try relativeToFullPath().
+   *
+   * Why resolve instead of comparing the text: PHP compares resolved paths,
+   * so a path spelled differently from its entry can be allowed. Counted as
+   * restricted, such a path makes exists() false for a file that is there,
+   * and the callers then treat existing files as missing.
+   *
+   * Known limit: a symlink inside an allowed directory that points outside
+   * open_basedir counts as allowed. realpath() cannot resolve it, so the
+   * check falls back to its parent, which is allowed. PHP still refuses the
+   * file, so file functions on it fail with a warning, as they did before.
+   *
+   * The verdict passes through `shortpixel/file/basedir_check`, for hosts
+   * where this check still gets it wrong.
    *
    * @param string $path Path to test.
-   * @return bool
+   * @return bool True when the path is outside open_basedir.
    */
-  /** Check if path is allowed within openbasedir restrictions. This is an attempt to limit notices in file funtions if so.  Most likely the path will be relative in that case.
-  * @param String Path as String
-  */
   private function fileIsRestricted($path)
   {
-
      $basedir = ini_get('open_basedir');
 
      if (false === $basedir || strlen($basedir) == 0)
@@ -428,18 +449,62 @@ class DirectoryModel
      }
 
      $restricted = true;
-     $basedirs = preg_split('/:|;/i', $basedir);
 
-     foreach($basedirs as $basepath)
+     // Resolve the path, or its nearest existing parent plus the missing part.
+     $resolved = false;
+     // Absolute: a leading slash, or a drive letter on Windows. Not path_is_absolute(): it calls
+     // realpath() without @, which warns for a path outside open_basedir.
+     if (is_string($path) && 1 === preg_match('#^([a-zA-Z]:)?[/\\\\]#', $path))
      {
-          if (strpos($path, $basepath) !== false)
-          {
-             $restricted = false;
-             break;
-          }
+        $existing = $path;
+        $missing = '';
+        while (false === ($real = @realpath($existing)))
+        {
+           $parent = dirname($existing);
+           if ($parent === $existing) // reached the root, nothing could be resolved.
+           {
+              break;
+           }
+           $missing = '/' . basename($existing) . $missing;
+           $existing = $parent;
+        }
+
+        if (false !== $real)
+        {
+           $resolved = wp_normalize_path(rtrim($real, '/\\') . $missing);
+        }
      }
 
-     // Allow this to be overridden due to specific server configs ( ie symlinks ) might get this flagged falsely.
+     if (false !== $resolved)
+     {
+        $ignoreCase = ('\\' === DIRECTORY_SEPARATOR);
+        foreach (explode(PATH_SEPARATOR, $basedir) as $basepath)
+        {
+           if ('' === $basepath)
+           {
+              continue;
+           }
+
+           $realbase = @realpath($basepath);
+           $entry = wp_normalize_path(false !== $realbase ? $realbase : $basepath);
+           // An entry that ends with a slash names a directory only; realpath() drops that slash.
+           if (in_array(substr($basepath, -1), array('/', '\\'), true))
+           {
+              $entry = trailingslashit($entry);
+           }
+
+           // The trailing slash lets `/var/www/` match the directory `/var/www` itself.
+           $candidate = trailingslashit($resolved);
+           $position = $ignoreCase ? stripos($candidate, $entry) : strpos($candidate, $entry);
+           if (0 === $position)
+           {
+              $restricted = false;
+              break;
+           }
+        }
+     }
+
+     // Hosts where the check above is still wrong can override the verdict.
      $restricted = apply_filters('emr/file/basedir_check', $restricted);
 
      return $restricted;
@@ -473,10 +538,12 @@ class DirectoryModel
   /**
    * Makes sure the directory exists and, optionally, is writable.
    *
-   * Creates the directory recursively with the mode of the nearest
+   * Returns false right away for a directory outside open_basedir
+   * (fileIsRestricted()). Otherwise creates the directory recursively with the mode of the nearest
    * existing ancestor (0755 when that cannot be read) and resets the
    * cached status. When it exists but is not writable and
-   * $check_writable is set, tries to fix the mode; see the class @todo.
+   * $check_writable is set, applies the default mode for new directories
+   * and checks again.
    * Failures are logged.
    *
    * @param bool $check_writable True to also require write access.
@@ -490,6 +557,13 @@ class DirectoryModel
   */
   public function check($check_writable = false)
   {
+     // Outside open_basedir nothing can be created or repaired; mkdir() and chmod() would only warn.
+     if (true === $this->is_restricted)
+     {
+        Log::addWarn('Directory is outside open_basedir: ' . $this->path);
+        return false;
+     }
+
 		 $permission = $this->getPermissionRecursive();
 
   	 if ($permission === false) // if something wrong, return to default.
@@ -504,7 +578,10 @@ class DirectoryModel
 
 
         $result = @mkdir($this->path, $permission , true);
-				chmod ($this->path, $permission );
+        if ($result)
+        {
+          chmod ($this->path, $permission );
+        }
 
         if (! $result)
         {
@@ -519,7 +596,9 @@ class DirectoryModel
      }
      if ($this->exists() && $check_writable && ! $this->is_writable())
      {
-       chmod($this->path, $this->permission);
+       chmod($this->path, $this->new_directory_permission);
+       $this->is_writable = null; 
+       
 			 if (! $this->is_writable()) // perhaps parent permission is no good.
 			 {
 			 		chmod($this->path, $this->new_directory_permission);

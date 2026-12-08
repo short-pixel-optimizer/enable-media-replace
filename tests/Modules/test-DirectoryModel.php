@@ -233,25 +233,17 @@ class DirectoryModelTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The URL branch of the constructor sets is_virtual to true, and the
-	 * restriction check right after it resets is_virtual to false in its
-	 * else branch for every non-restricted path. A URL directory therefore
-	 * reports is_virtual() false, while exists() stays true because the URL
-	 * branch assumed it. The URL is kept as the path (without the file part).
-	 *
-	 * Where: DirectoryModel::__construct(), the `else { $this->is_virtual =
-	 * false; }` after the fileIsRestricted() check.
-	 *
-	 * How to recognise the fix: is_virtual() returns true for a URL.
+	 * A URL directory is virtual: the URL is kept as the path (without the
+	 * file part) and it counts as existing and readable without a check.
 	 */
-	public function test_url_directory_is_not_reported_as_virtual_pinned_for_deferred_fix() {
+	public function test_url_directory_is_reported_as_virtual() {
 		$dir = new DirectoryModel( 'https://cdn.remote.test/media/photo.jpg' );
 
 		$this->assertSame( 'https://cdn.remote.test/media/', $dir->getPath() );
 		$this->assertSame( 'media', $dir->getName() );
 		$this->assertTrue( $dir->exists() );
 		$this->assertTrue( $dir->is_readable() );
-		$this->assertFalse( $dir->is_virtual() );
+		$this->assertTrue( $dir->is_virtual() );
 	}
 
 	/*
@@ -505,62 +497,54 @@ class DirectoryModelTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * When mkdir() fails (here: the parent is a regular file), check() calls
-	 * chmod() on the missing path without suppressing its warning, so the
-	 * caller gets a PHP warning before check() can return false. The mkdir
-	 * failure is already logged; the chmod should only run when mkdir
-	 * succeeded.
-	 *
-	 * Where: DirectoryModel::check(), `chmod ($this->path, $permission );`
-	 * right after the `@mkdir()`.
-	 *
-	 * How to recognise the fix: check() returns false without a warning,
-	 * so the expected Warning is no longer raised.
+	 * When mkdir() fails (here: the parent is a regular file), check()
+	 * returns false without a PHP warning: chmod() only runs on a directory
+	 * mkdir() created.
 	 */
-	public function test_check_warns_when_directory_cannot_be_created_pinned_for_deferred_fix() {
+	public function test_check_returns_false_without_a_warning_when_directory_cannot_be_created() {
 		$blocker = $this->make_file( 'blocker.txt' );
 		$path    = $blocker . '/sub';
 		$dir     = new DirectoryModel( $path );
 		$this->assertSame( $path . '/', $dir->getPath() );
 		$this->assertFalse( $dir->exists() );
 
-		$error = $this->capture_php_error(
-			function () use ( $dir ) {
-				$dir->check();
+		$result = null;
+		$error  = $this->capture_php_error(
+			function () use ( $dir, &$result ) {
+				$result = $dir->check();
 			}
 		);
-		$this->assertInstanceOf( \PHPUnit\Framework\Error\Warning::class, $error );
-		$this->assertMatchesRegularExpression( '/chmod\(\)/', $error->getMessage() );
+		$this->assertNull( $error, 'No PHP warning.' );
+		$this->assertFalse( $result );
+		$this->assertDirectoryDoesNotExist( $path );
 	}
 
 	/**
 	 * When an existing directory is not writable and check(true) is asked
-	 * to fix it, the code reads `$this->permission`, a property that does
-	 * not exist (the class has `new_directory_permission`). PHP raises an
-	 * "Undefined property" notice (7.4) or warning (8.x). The intended
-	 * behaviour is to chmod with the recursive/default permission computed
-	 * at the top of check().
+	 * to fix it, it applies the default mode for new directories and checks
+	 * again, without PHP errors.
 	 *
 	 * The cached is_writable status is seeded to false by reflection: the
 	 * container runs as root, where every directory is writable.
-	 *
-	 * Where: DirectoryModel::check(), `chmod($this->path, $this->permission);`.
-	 *
-	 * How to recognise the fix: no "Undefined property" error is raised.
 	 */
-	public function test_check_writable_fix_reads_undefined_property_pinned_for_deferred_fix() {
+	public function test_check_writable_fix_applies_the_default_mode_and_checks_again() {
 		$dir = new DirectoryModel( $this->make_dir( 'locked' ) );
 		$this->assertTrue( $dir->exists() );
 		$this->set_prop( $dir, 'is_writable', false );
 		$this->assertFalse( $dir->is_writable() );
 
-		$error = $this->capture_php_error(
-			function () use ( $dir ) {
-				$dir->check( true );
+		chmod( $dir->getPath(), 0700 );
+		clearstatcache();
+		$result = null;
+		$error  = $this->capture_php_error(
+			function () use ( $dir, &$result ) {
+				$result = $dir->check( true );
 			}
 		);
-		$this->assertInstanceOf( PHP_VERSION_ID >= 80000 ? \PHPUnit\Framework\Error\Warning::class : \PHPUnit\Framework\Error\Notice::class, $error );
-		$this->assertMatchesRegularExpression( '/Undefined property: .*DirectoryModel::\$permission$/', $error->getMessage() );
+		clearstatcache();
+		$this->assertNull( $error, 'No PHP error.' );
+		$this->assertTrue( $result, 'Writable after the fix.' );
+		$this->assertSame( 0755, fileperms( $dir->getPath() ) & 0777, 'The default mode is applied.' );
 	}
 
 	/*
