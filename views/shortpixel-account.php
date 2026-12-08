@@ -14,7 +14,7 @@
  * and views/prepare-upscale.php (inside their form). Rendered only for users with
  * `manage_options`; for them it also enqueues `emr_shortpixel_account`
  * (js/shortpixel-account.js, localised as `emrAccount`), which posts to the
- * `emr_save_api_key` and `emr_delete_api_key` AJAX actions (nonce
+ * `emr_save_api_key`, `emr_use_spio_api_key` and `emr_delete_api_key` AJAX actions (nonce
  * `emr_save_api_key`) and reloads the page on success. Styles: scss/_shortpixel-account.scss,
  * compiled into css/bulk.css and css/single.css.
  *
@@ -22,6 +22,14 @@
  * - $emr_account_context (string, optional) 'bulk', 'background' (default) or
  *   'upscale': the no-key state, the remove confirmation (`data-confirm-remove`)
  *   and the UTM campaign of the sign-up link. Set it before the include.
+ *
+ * Without a stored key, when ShortPixel Image Optimizer is active with a key on an
+ * Unlimited plan (ApiKeyManager::hasSpioKeySuggestion()): the row is open on every
+ * screen, its summary says "ShortPixel Image Optimizer key available", and the
+ * `#emr-spio-key-suggestion` box above the form shows the key (Integration\Spio::getApiKey()),
+ * masked here to its first and last four characters, and "Use this key"
+ * (`#emr-use-spio-key`), which posts to `emr_use_spio_api_key` without a key: the
+ * server reads it.
  *
  * With a stored key: the masked key (ApiKeyManager::getMaskedKey()), "Change key"
  * (`#emr-change-key-toggle`, reveals `#emr-change-key-form`) and "Remove key"
@@ -33,6 +41,7 @@
 namespace EnableMediaReplace;
 
 use EnableMediaReplace\ApiKeyManager;
+use EnableMediaReplace\Integration\Spio;
 
 if (! defined('ABSPATH')) {
 	exit; // Exit if accessed directly.
@@ -47,12 +56,16 @@ $emr_is_bulk     = ('bulk' === $emr_context);
 $emr_key_manager = ApiKeyManager::getInstance();
 $emr_has_api_key = $emr_key_manager->hasApiKey();
 $emr_credits     = $emr_has_api_key ? $emr_key_manager->getAiCredits() : false;
+// ShortPixel Image Optimizer's key, when that plugin is active with a key on an Unlimited plan and none is stored here.
+$emr_spio_key    = $emr_key_manager->hasSpioKeySuggestion() ? Spio::getInstance()->getApiKey() : false;
+// Shown masked only: the first and last four characters.
+$emr_spio_masked = (false !== $emr_spio_key) ? substr($emr_spio_key, 0, 4) . str_repeat('*', max(0, strlen($emr_spio_key) - 8)) . substr($emr_spio_key, -4) : '';
 $emr_signup_url  = 'https://shortpixel.com/free-sign-up?utm_source=plugin&utm_medium=emr&utm_campaign=' . ($emr_is_bulk ? 'emr_bulk' : 'emr_' . $emr_context);
 $emr_confirm     = $emr_is_bulk
 	? __('Remove the API key? Bulk Enhance will stop working until you add one.', 'enable-media-replace')
 	: __('Remove the API key? Background removal and image upscale go back to the Free plan (10 images).', 'enable-media-replace');
-// Open by default only where nothing works without a key.
-$emr_open = (! $emr_has_api_key && $emr_is_bulk);
+// Open by default only where nothing works without a key, or when there is a key to suggest.
+$emr_open = (! $emr_has_api_key && ($emr_is_bulk || false !== $emr_spio_key));
 
 wp_enqueue_script('emr_shortpixel_account');
 ?>
@@ -74,6 +87,9 @@ wp_enqueue_script('emr_shortpixel_account');
 			<span class="emr-sp-account-status emr-sp-account-disconnected"><?php esc_html_e('Not connected', 'enable-media-replace'); ?></span>
 		<?php else : ?>
 			<span class="emr-sp-account-status emr-sp-account-free"><?php esc_html_e('Free plan (10 images)', 'enable-media-replace'); ?></span>
+		<?php endif; ?>
+		<?php if (false !== $emr_spio_key) : ?>
+			<span class="emr-sp-account-plan emr-sp-account-spio"><?php esc_html_e('ShortPixel Image Optimizer key available', 'enable-media-replace'); ?></span>
 		<?php endif; ?>
 		<span class="emr-collapsible-chevron dashicons dashicons-arrow-down-alt2" aria-hidden="true"></span>
 	</summary>
@@ -101,6 +117,24 @@ wp_enqueue_script('emr_shortpixel_account');
 				</div>
 			</div>
 		<?php else : ?>
+			<?php if (false !== $emr_spio_key) : ?>
+				<div id="emr-spio-key-suggestion" class="emr-sp-suggestion">
+					<img class="emr-sp-suggestion-icon" src="<?php echo esc_url(plugins_url('img/icons/shortpixel.svg', EMR_ROOT_FILE)); ?>" width="36" height="36" alt="">
+					<div class="emr-sp-suggestion-text">
+						<strong><?php esc_html_e('Use your ShortPixel Image Optimizer API key?', 'enable-media-replace'); ?></strong>
+						<p>
+							<?php
+							printf(
+								/* translators: %s: the API key, partly masked. */
+								esc_html__('ShortPixel Image Optimizer is active on this site and its API key (%s) is on an Unlimited plan. You can use the same key here for background removal and image upscale.', 'enable-media-replace'),
+								'<code class="emr-sp-suggestion-key">' . esc_html($emr_spio_masked) . '</code>'
+							);
+							?>
+						</p>
+					</div>
+					<button type="button" id="emr-use-spio-key" class="button button-primary"><?php esc_html_e('Use this key', 'enable-media-replace'); ?></button>
+				</div>
+			<?php endif; ?>
 			<p class="emr-sp-intro"><?php esc_html_e('The Free plan includes 10 background removals and image upscales. For more, add an API key from a ShortPixel Unlimited plan: it comes with monthly AI credits, and Unlimited AI has no limit.', 'enable-media-replace'); ?></p>
 			<div class="emr-sp-edit-form">
 				<label for="emr-new-api-key"><?php esc_html_e('API key', 'enable-media-replace'); ?></label>

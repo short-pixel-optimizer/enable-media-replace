@@ -105,6 +105,105 @@ class CompatShortPixelTest extends EMR_IntegrationTestCase {
 		$this->assertInstanceOf( 'EnableMediaReplace\EnableMediaReplacePlugin', emr() );
 	}
 
+	// -------------------------------------------------------------------
+	// The key suggestion: EMR's integration against SPIO's real controllers
+	// -------------------------------------------------------------------
+
+	/** SPIO's key controller singleton (private static), made accessible. */
+	private function spioKeyInstance() {
+		$prop = new ReflectionProperty( 'ShortPixel\Controller\ApiKeyController', 'instance' );
+		$prop->setAccessible( true );
+		return $prop;
+	}
+
+	/**
+	 * EnableMediaReplace\Integration\Spio finds the real SPIO, and what it
+	 * uses of SPIO exists there: the two controllers with the methods it
+	 * calls and the `redirectedSettings` setting. A SPIO that renames one of
+	 * them fails here.
+	 */
+	public function test_the_key_integration_finds_what_it_uses_of_spio() {
+		$spio = new \EnableMediaReplace\Integration\Spio();
+
+		$this->assertTrue( $spio->isActive() );
+		foreach ( array( 'getInstance', 'keyIsVerified', 'getKeyForDisplay' ) as $method ) {
+			$this->assertTrue( method_exists( 'ShortPixel\Controller\ApiKeyController', $method ), $method );
+		}
+		foreach ( array( 'getInstance', 'getQuota' ) as $method ) {
+			$this->assertTrue( method_exists( 'ShortPixel\Controller\QuotaController', $method ), $method );
+		}
+		$this->assertTrue( is_numeric( \wpSPIO()->settings()->redirectedSettings ), 'SPIO keeps the state of its first-time redirect in this setting.' );
+	}
+
+	/**
+	 * A SPIO without a key that has not shown its settings yet redirects
+	 * there, and ends the request, when its key controller is created. The
+	 * integration must not be what triggers that from one of EMR's screens:
+	 * it answers "no key" and leaves SPIO's key controller uncreated.
+	 */
+	public function test_the_key_integration_leaves_a_first_time_spio_alone() {
+		$settings = \wpSPIO()->settings();
+		$saved    = $settings->redirectedSettings;
+		$instance = $this->spioKeyInstance();
+		$previous = $instance->getValue();
+		$settings->redirectedSettings = 0;
+		$instance->setValue( null, null );
+		$spio = new \EnableMediaReplace\Integration\Spio();
+
+		try {
+			$key       = $spio->getApiKey();
+			$unlimited = $spio->hasUnlimitedKey();
+			$suggested = \EnableMediaReplace\ApiKeyManager::getInstance()->hasSpioKeySuggestion();
+			$created   = $instance->getValue();
+		} finally {
+			$settings->redirectedSettings = $saved;
+			$instance->setValue( null, $previous );
+		}
+
+		$this->assertSame( '', $key );
+		$this->assertFalse( $unlimited );
+		$this->assertFalse( $suggested );
+		$this->assertNull( $created, 'SPIO\'s key controller was not created.' );
+	}
+
+	/**
+	 * Past its first-time redirect, SPIO's real key controller is asked. The
+	 * test install's SPIO has no API key: no key, no suggestion, and SPIO's
+	 * quota (which could call the API) is not asked for.
+	 */
+	public function test_the_key_integration_asks_spios_key_controller_and_answers_no_key_without_one() {
+		$settings = \wpSPIO()->settings();
+		$saved    = $settings->redirectedSettings;
+		$instance = $this->spioKeyInstance();
+		$previous = $instance->getValue();
+		$settings->redirectedSettings = 2;
+		$instance->setValue( null, null );
+		$requests = 0;
+		$count    = function ( $preempt ) use ( &$requests ) {
+			$requests++;
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $count, 1 );
+		$spio = new \EnableMediaReplace\Integration\Spio();
+
+		try {
+			$key       = $spio->getApiKey();
+			$unlimited = $spio->hasUnlimitedKey();
+			$created   = $instance->getValue();
+			$verified  = ( null !== $created ) ? $created->keyIsVerified() : null;
+		} finally {
+			remove_filter( 'pre_http_request', $count, 1 );
+			$settings->redirectedSettings = $saved;
+			$instance->setValue( null, $previous );
+		}
+
+		$this->assertInstanceOf( 'ShortPixel\Controller\ApiKeyController', $created, 'SPIO\'s key controller was asked.' );
+		$this->assertFalse( (bool) $verified, 'Precondition: SPIO has no verified key here.' );
+		$this->assertSame( '', $key );
+		$this->assertFalse( $unlimited );
+		$this->assertSame( 0, $requests, 'No HTTP request.' );
+	}
+
 	/**
 	 * Both plugins bundle replacer2, log and notices. The build step
 	 * rewrites the namespaces, so each plugin loads its own copy and
