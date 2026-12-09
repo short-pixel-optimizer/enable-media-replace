@@ -13,7 +13,7 @@
 #remove-background-form .image_placeholder {
   width: 100%;
   max-width: none;
-  height: 520px;
+  height: clamp(280px, 100vh - 290px, 520px);
   min-height: 280px;
   margin: 0;
   padding: 38px 14px 38px;

@@ -395,6 +395,38 @@ class RemoveBackgroundViewControllerTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '<input type="range" min="0" max="100" value="100" name="bg_transparency" id="bg_transparency" />', $output );
 	}
 
+	/**
+	 * Preview, Replace and Cancel are repeated right under the previews
+	 * (views/preview-actions.php), before the buttons to the other
+	 * operations, so that they are on screen without scrolling; a hint says
+	 * that the settings are below. The repeated buttons have their own ids:
+	 * no id is used twice.
+	 */
+	public function test_prepare_screen_repeats_the_buttons_under_the_previews_with_a_hint() {
+		$id = $this->upload();
+
+		list( , $output ) = $this->load( $id );
+
+		$this->assertSame( 1, substr_count( $output, '<div class="emr-preview-actions">' ) );
+		$this->assertStringContainsString( '<button type="button" class="button button-primary" id="emr_preview_button_top" >Preview</button>', $output );
+		$this->assertStringContainsString( '<button type="submit" class="button button-primary" id="replace_image_button_top" disabled>Replace</button>', $output );
+		$this->assertSame( 2, substr_count( $output, '<a class="button emr-cancel" href="' . admin_url( 'upload.php' ) . '" data-action="history-back">Cancel</a>' ), 'The shared Cancel link, in both sets.' );
+		$this->assertStringContainsString( '<p class="howto emr-preview-actions-hint">There are more settings lower on this page. It is worth checking them before you replace the image.</p>', $output );
+		foreach ( array( 'emr_preview_button', 'emr_preview_button_top', 'replace_image_button', 'replace_image_button_top' ) as $button ) {
+			$this->assertSame( 1, substr_count( $output, 'id="' . $button . '"' ), $button );
+		}
+
+		$actions = strpos( $output, '<div class="emr-preview-actions">' );
+		$hint    = strpos( $output, 'emr-preview-actions-hint' );
+		$this->assertGreaterThan( strpos( $output, "class='image_previews'" ), $actions, 'Under the previews.' );
+		$this->assertGreaterThan( strpos( $output, 'id="replace_image_button_top"' ), $hint, 'The hint is under the buttons.' );
+		$this->assertLessThan( strpos( $output, '<div class="emr-operations">' ), $hint, 'Before the buttons to the other operations.' );
+		$this->assertLessThan( strpos( $output, 'Background removal options' ), $hint, 'Before the options.' );
+		$this->assertLessThan( strpos( $output, 'id="emr_preview_button"' ), $actions, 'The set at the end of the form stays.' );
+		$this->assertLessThan( strpos( $output, '</form>' ), $actions, 'Inside the form: Replace submits it.' );
+		$this->assertGreaterThan( strpos( $output, '<form id="emr_replace_form"' ), $actions );
+	}
+
 	public function test_prepare_screen_has_the_preview_replace_and_cancel_buttons() {
 		$id = $this->upload();
 

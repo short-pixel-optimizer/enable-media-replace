@@ -234,7 +234,13 @@ docs/                      - the documentation and test plan, the bulk design no
   Library as href fallback, handled in `js/emr_admin.js` (no inline handlers,
   no `javascript:` URLs). Elements are hidden with the `hidden` attribute, set
   by PHP for the initial state and toggled by the scripts; no inline styles.
-  The Preview button of both single screens is `#emr_preview_button`.
+  The Preview button of both single screens is `#emr_preview_button`; `views/preview-actions.php`
+  repeats Preview, Replace and Cancel right under the previews of the remove
+  background and upscale screens (`#emr_preview_button_top`,
+  `#replace_image_button_top`, with a hint about the settings below), and
+  `js/remove_bg.js` enables and disables each pair together. The preview
+  panes are no taller than the window allows (`scss/remove_background.scss`),
+  so that this first set is on screen without scrolling.
 - **Permissions:** `EnableMediaReplacePlugin::checkImagePermission($post)`
   is the single gate. Users without `edit_others_posts` are "author
   restricted": no remove background, no upscale and no replace-and-search.
