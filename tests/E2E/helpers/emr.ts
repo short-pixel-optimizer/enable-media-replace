@@ -609,9 +609,26 @@ export class RemoveBackgroundScreen {
 		return this.page.locator('#emr_preview_button');
 	}
 
-	/** The shared Cancel link: data-action="history-back", handled by js/emr_admin.js. */
+	/** The shared Cancel link at the end of the form: data-action="history-back", handled by js/emr_admin.js. */
 	get cancelButton(): Locator {
-		return this.form.locator('a.emr-cancel[data-action="history-back"]');
+		return this.form.locator('a.emr-cancel[data-action="history-back"]').last();
+	}
+
+	/** The buttons repeated right under the previews, with their hint (views/preview-actions.php). */
+	get topActions(): Locator {
+		return this.form.locator('.image_chooser .emr-preview-actions');
+	}
+
+	get topPreviewButton(): Locator {
+		return this.page.locator('#emr_preview_button_top');
+	}
+
+	get topReplaceButton(): Locator {
+		return this.page.locator('#replace_image_button_top');
+	}
+
+	get topCancelButton(): Locator {
+		return this.topActions.locator('a.emr-cancel[data-action="history-back"]');
 	}
 
 	get replaceButton(): Locator {

@@ -177,6 +177,62 @@ test.describe('Remove background', () => {
 		await expect(screen.transparency).toHaveValue('40');
 	});
 
+	test('the buttons under the previews are on screen without scrolling and act as the ones at the end of the form', async ({ page, emr }) => {
+		const id = emr.seed.attachment_id;
+		const screen = new RemoveBackgroundScreen(page);
+		await screen.goto(id);
+
+		// On screen at the size of a small laptop window, with the hint about the settings below.
+		await page.setViewportSize({ width: 1366, height: 650 });
+		await expect(screen.topPreviewButton).toBeInViewport({ ratio: 1 });
+		await expect(screen.topReplaceButton).toBeInViewport({ ratio: 1 });
+		await expect(screen.topCancelButton).toBeInViewport({ ratio: 1 });
+		await expect(screen.topActions.locator('.emr-preview-actions-hint')).toBeInViewport({ ratio: 1 });
+		await expect(screen.topActions.locator('.emr-preview-actions-hint')).toHaveText(
+			'There are more settings lower on this page. It is worth checking them before you replace the image.',
+		);
+		await expect(screen.previewButton, 'the set at the end of the form needs scrolling').not.toBeInViewport();
+		expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+		// Both sets start alike.
+		await expect(screen.topPreviewButton).toBeEnabled();
+		await expect(screen.topReplaceButton).toBeDisabled();
+		await expect(screen.replaceButton).toBeDisabled();
+		await expect(screen.topCancelButton).toHaveAttribute('href', /\/wp-admin\/upload\.php$/);
+
+		// Preview from the first set: one request, and both sets follow.
+		const answer = page.waitForResponse(
+			(r) => r.url().includes('admin-ajax.php') && r.request().postData()?.includes('action=emr_remove_background') === true,
+		);
+		await screen.topPreviewButton.click();
+		expect(((await (await answer).json()) as Record<string, unknown>).success).toBe(true);
+		await expect(screen.resultImage).toBeVisible();
+		await expect(screen.topReplaceButton).toBeEnabled();
+		await expect(screen.replaceButton).toBeEnabled();
+		await expect(screen.topPreviewButton).toBeDisabled();
+		await expect(screen.previewButton).toBeDisabled();
+		expect((await emr.mockRequests('free-reducer.php')).length).toBe(1);
+
+		// A changed option invalidates the preview in both sets.
+		await screen.backgroundType('solid').check();
+		await expect(screen.topPreviewButton).toBeEnabled();
+		await expect(screen.previewButton).toBeEnabled();
+		await expect(screen.topReplaceButton).toBeDisabled();
+		await expect(screen.replaceButton).toBeDisabled();
+
+		// Preview from the set at the end of the form, Replace from the first one: it submits the form.
+		const second = page.waitForResponse(
+			(r) => r.url().includes('admin-ajax.php') && r.request().postData()?.includes('action=emr_remove_background') === true,
+		);
+		await screen.previewButton.click();
+		await second;
+		await expect(screen.topReplaceButton).toBeEnabled();
+		await Promise.all([page.waitForURL(/action=do_background_replace/), screen.topReplaceButton.click()]);
+		await expectSuccessThenRedirect(page, id);
+		const after = await emr.attachment(id);
+		expect(after.metadata && after.metadata.width, 'the attachment holds the result (test-image.jpg, 50x50)').toBe(50);
+	});
+
 	test('Replace after a preview replaces the image with the result', async ({ page, emr }) => {
 		const id = emr.seed.attachment_id;
 		const before = await emr.attachment(id);

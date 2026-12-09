@@ -17,7 +17,11 @@
 		{
 				width: 100%;
 				max-width: none;
-				height: 520px; // Large enough to judge the edges; js/emr-magnifier.js zooms further.
+				// Large enough to judge the edges (js/emr-magnifier.js zooms further), and no taller
+				// than the window allows with the header above and the Preview, Replace and Cancel
+				// buttons and their hint (views/preview-actions.php) below: those stay on screen
+				// without scrolling.
+				height: clamp(280px, calc(100vh - 290px), 520px);
 				min-height: 280px;
 				margin: 0;
 				padding: 38px 14px 38px;

@@ -462,6 +462,20 @@
   text-align: center;
 }
 
+.emr-preview-actions {
+  margin-block: 16px 0;
+  text-align: center;
+}
+.emr-preview-actions .emr-preview-actions-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.emr-preview-actions .emr-preview-actions-hint {
+  margin-block: 10px 0;
+}
+
 .emr_upload_form:not(#remove-background-form) .image_chooser .image_previews {
   display: grid;
   grid-template-columns: 1fr 1fr;

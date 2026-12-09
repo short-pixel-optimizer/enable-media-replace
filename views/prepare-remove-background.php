@@ -30,6 +30,9 @@
  * The Preview button (`#emr_preview_button`) triggers the AJAX call
  * (js/remove_bg.js, localised as `emrObject` with nonce `emr_remove_background`);
  * the Replace submit button stays disabled until a preview succeeds.
+ * views/preview-actions.php repeats Preview, Replace and Cancel right under the
+ * previews (`#emr_preview_button_top`, `#replace_image_button_top`), with a hint
+ * about the settings below; the script treats each pair as one.
  *
  * Includes views/shortpixel-account.php (the ShortPixel API key box, rendered
  * for users with `manage_options`; see that file) and views/upsell.php
@@ -111,6 +114,8 @@ $email_body = sprintf(__('Hello! %s This is a report of a background removal tha
 						<?php echo $replace_image ?>
 
 				</div>
+
+				<?php include __DIR__ . '/preview-actions.php'; // Preview, Replace and Cancel, on screen without scrolling. ?>
 
 				<div class='bad-button'>
 						<span class="bad-button-hint"><?php esc_html_e('Opens an email to ShortPixel support with the link to the result and your settings.', 'enable-media-replace'); ?></span>
