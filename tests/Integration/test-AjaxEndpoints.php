@@ -52,6 +52,8 @@
  * @package Enable_Media_Replace
  */
 
+require_once dirname( __DIR__ ) . '/SpioTestDoubles.php';
+
 use EnableMediaReplace\ApiKeyManager;
 
 /**
@@ -785,5 +787,102 @@ class AjaxEndpointsTest extends EMR_AjaxTestCase {
 		$this->assertSame( array( self::SPIO_FILE ), $this->activated );
 		$this->assertTrue( is_plugin_active( self::SPIO_FILE ) );
 		$this->assertContains( self::SPIO_FILE, get_option( 'active_plugins' ) );
+	}
+
+	// ---------------------------------------------------------------------
+	// emr_use_spio_api_key.
+	// ---------------------------------------------------------------------
+
+	/**
+	 * Runs $callback with ShortPixel Image Optimizer active and holding $key
+	 * (EMR_TestSpio, see tests/SpioTestDoubles.php), on a fresh
+	 * ApiKeyManager; both are put back afterwards.
+	 *
+	 * @param string   $key       The key ShortPixel Image Optimizer holds.
+	 * @param callable $callback  The test body.
+	 * @param bool     $unlimited Whether its quota says the key is on an Unlimited plan.
+	 * @return mixed What $callback returns.
+	 */
+	private function withSpioKey( $key, $callback, $unlimited = true ) {
+		return EMR_TestSpio::with( $key, $callback, $unlimited );
+	}
+
+	public function test_use_spio_api_key_is_hooked_for_logged_in_users_only() {
+		$this->assertNotFalse( has_action( 'wp_ajax_emr_use_spio_api_key' ) );
+		$this->assertFalse( has_action( 'wp_ajax_nopriv_emr_use_spio_api_key' ) );
+	}
+
+	/**
+	 * @dataProvider provideBadKeyNonces
+	 */
+	public function test_use_spio_api_key_with_a_bad_nonce_stores_nothing( $nonceAction ) {
+		$post = ( null === $nonceAction ) ? array() : array( 'nonce' => wp_create_nonce( $nonceAction ) );
+
+		$response = $this->withSpioKey(
+			'spioEFGHIJKLMNOPwxyz',
+			function () use ( $post ) {
+				return $this->post( 'emr_use_spio_api_key', $post );
+			}
+		);
+
+		$this->assertFalse( $response->success );
+		$this->assertSame( 'Invalid security token. Please reload the page and try again.', $response->data->message );
+		$this->assertSame( array(), $this->api->getRequests() );
+		$this->assertFalse( get_option( ApiKeyManager::OPTION_NAME ) );
+	}
+
+	public function test_use_spio_api_key_without_manage_options_stores_nothing() {
+		$this->_setRole( 'editor' );
+
+		$response = $this->withSpioKey(
+			'spioEFGHIJKLMNOPwxyz',
+			function () {
+				return $this->post( 'emr_use_spio_api_key', $this->keyPost() );
+			}
+		);
+
+		$this->assertFalse( $response->success );
+		$this->assertSame( 'You do not have permission to perform this action.', $response->data->message );
+		$this->assertSame( array(), $this->api->getRequests() );
+		$this->assertFalse( get_option( ApiKeyManager::OPTION_NAME ) );
+	}
+
+	/**
+	 * The request carries no key; a key posted with it is ignored. The server
+	 * reads ShortPixel Image Optimizer's key and saves it with the checks of
+	 * a typed key.
+	 */
+	public function test_use_spio_api_key_saves_the_key_the_server_reads_not_a_posted_one() {
+		$stored = $this->withSpioKey(
+			'spioEFGHIJKLMNOPwxyz',
+			function () {
+				$response = $this->post( 'emr_use_spio_api_key', $this->keyPost( array( 'api_key' => self::API_KEY ) ) );
+				return array( $response, get_option( ApiKeyManager::OPTION_NAME ) );
+			}
+		);
+
+		$this->assertEquals(
+			(object) array(
+				'success' => true,
+				'data'    => (object) array( 'message' => 'API key saved and verified. Bulk background removal and image upscale is unlocked.' ),
+			),
+			$stored[0]
+		);
+		$this->assertSame( 'spioEFGHIJKLMNOPwxyz', $stored[1] );
+		$this->assertSame( array( '/v2/api-status.php' ), $this->mockPaths() );
+		$request = $this->api->lastRequest();
+		$this->assertSame( 'spioEFGHIJKLMNOPwxyz', $request['request']['key'] );
+		$this->assertSame( array( 'key', 'host', 'DomainCheck', 'Info' ), array_keys( $request['request'] ) );
+		$this->assertStringNotContainsString( 'spioEFGHIJKLMNOPwxyz', wp_json_encode( $stored[0] ), 'The answer does not hold the key.' );
+		delete_option( ApiKeyManager::OPTION_NAME );
+	}
+
+	public function test_use_spio_api_key_without_shortpixel_image_optimizer_answers_an_error_without_request() {
+		$response = $this->post( 'emr_use_spio_api_key', $this->keyPost() );
+
+		$this->assertFalse( $response->success );
+		$this->assertSame( 'No ShortPixel Image Optimizer API key was found on this site.', $response->data->message );
+		$this->assertSame( array(), $this->api->getRequests() );
+		$this->assertFalse( get_option( ApiKeyManager::OPTION_NAME ) );
 	}
 }

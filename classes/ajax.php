@@ -43,6 +43,7 @@ class Ajax {
 		$endpoints = array(
 			'remove_background',
 			'save_api_key',
+			'use_spio_api_key',
 			'delete_api_key',
 		);
 		foreach ( $endpoints as $action ) {
@@ -100,6 +101,35 @@ class Ajax {
 
 		$key = isset( $_POST['api_key'] ) ? wp_unslash( $_POST['api_key'] ) : '';
 		$result = ApiKeyManager::getInstance()->saveAndVerify( $key );
+
+		if ( $result['success'] ) {
+			wp_send_json_success( array( 'message' => $result['message'] ) );
+		}
+		wp_send_json_error( array( 'message' => $result['message'] ) );
+	}
+
+	/**
+	 * Saves ShortPixel Image Optimizer's API key as this plugin's key (the "Use this key"
+	 * button of the suggestion in the account row).
+	 *
+	 * The request carries no key: ApiKeyManager::useSpioKey() reads it on the server and
+	 * checks it as save_api_key() checks a typed key. Same capability (`manage_options`)
+	 * and nonce (`emr_save_api_key`) as the other key actions.
+	 *
+	 * @hook action wp_ajax_emr_use_spio_api_key (listened to)
+	 * @return void Ends the request with a JSON success or error and its message.
+	 */
+	public function use_spio_api_key() {
+		if ( ! current_user_can('manage_options') ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to perform this action.', 'enable-media-replace' ) ) );
+		}
+
+		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( $_POST['nonce'] ) : '';
+		if ( ! wp_verify_nonce( $nonce, 'emr_save_api_key' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid security token. Please reload the page and try again.', 'enable-media-replace' ) ) );
+		}
+
+		$result = ApiKeyManager::getInstance()->useSpioKey();
 
 		if ( $result['success'] ) {
 			wp_send_json_success( array( 'message' => $result['message'] ) );

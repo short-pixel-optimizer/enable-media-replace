@@ -10,6 +10,8 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
+use EnableMediaReplace\Integration\Spio;
+
 /**
  * Stores, masks and verifies the ShortPixel API key.
  *
@@ -192,6 +194,51 @@ class ApiKeyManager
             'success' => true,
             'message' => __('API key saved and verified. Bulk background removal and image upscale is unlocked.', 'enable-media-replace'),
         ];
+    }
+
+    /**
+     * Whether to suggest ShortPixel Image Optimizer's API key in the account row
+     * (views/shortpixel-account.php) of the bulk page and the remove background and
+     * upscale screens.
+     *
+     * True only when all of this holds: no key is stored here, the
+     * `emr/spio_key/suggest` filter agrees, and ShortPixel Image Optimizer is active
+     * with a key on an Unlimited plan (Integration\Spio::hasUnlimitedKey()), the same
+     * condition saveAndVerify() puts on a key. The plan is the one SPIO already knows:
+     * nothing is asked of the API and nothing is cached here.
+     *
+     * @hook filter emr/spio_key/suggest Whether to suggest the key at all. Default true.
+     * @return bool
+     */
+    public function hasSpioKeySuggestion()
+    {
+        if ($this->hasApiKey()) {
+            return false;
+        }
+        if (true !== apply_filters('emr/spio_key/suggest', true)) {
+            return false;
+        }
+
+        return Spio::getInstance()->hasUnlimitedKey();
+    }
+
+    /**
+     * Saves ShortPixel Image Optimizer's key as the key of this plugin, through
+     * saveAndVerify(): the same checks and messages as a key typed in.
+     *
+     * @return array{success: bool, message: string}
+     */
+    public function useSpioKey()
+    {
+        $key = Spio::getInstance()->getApiKey();
+        if ('' === $key) {
+            return [
+                'success' => false,
+                'message' => __('No ShortPixel Image Optimizer API key was found on this site.', 'enable-media-replace'),
+            ];
+        }
+
+        return $this->saveAndVerify($key);
     }
 
     /**

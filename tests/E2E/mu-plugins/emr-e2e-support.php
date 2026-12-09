@@ -40,6 +40,11 @@
  *   (option emr_e2e_promo_window, set through POST option: puts "now"
  *   inside the promo banner's campaign window; without it "now" is outside,
  *   whatever the date)
+ *   (option emr_e2e_spio_key, set through POST option: a 20-character key;
+ *   ShortPixel Image Optimizer then counts as active with that key on an
+ *   Unlimited plan, for the key suggestion of the account row; option
+ *   emr_e2e_spio_plan 'limited': not on an Unlimited plan. See
+ *   emr-e2e-spio-stub.php)
  *   (option emr_e2e_foreign_notice, set through POST option: prints an
  *   admin notice with its own form and "Dismiss" submit input, as other
  *   plugins do, above the forms of every admin screen)
@@ -291,6 +296,8 @@ function emr_e2e_apply_seed() {
 	delete_option( 'emr_e2e_classic_editor' );
 	delete_option( 'emr_e2e_promo_window' );
 	delete_option( 'emr_e2e_foreign_notice' );
+	delete_option( 'emr_e2e_spio_key' );
+	delete_option( 'emr_e2e_spio_plan' );
 	delete_option( 'emr-promo-banner' ); // PromoBanner::optionNameFor( EnableMediaReplacePlugin::PROMO_PREFIX )
 
 	$previous = (array) get_option( EMR_E2E_SEED_OPTION, array() );

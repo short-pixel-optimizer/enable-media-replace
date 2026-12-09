@@ -32,6 +32,7 @@
 
 require_once __DIR__ . '/ViewControllerTestDoubles.php';
 require_once dirname( __DIR__ ) . '/Integration/Helpers/MockEmrApi.php';
+require_once dirname( __DIR__ ) . '/SpioTestDoubles.php';
 
 use EnableMediaReplace\ViewController;
 use EnableMediaReplace\ViewController\RemoveBackGroundViewController;
@@ -809,5 +810,44 @@ class RemoveBackgroundViewControllerTest extends WP_UnitTestCase {
 
 		$this->assertMatchesRegularExpression( '~<header class="emr-page-header">\s*<h1>Enable Media Replace - Remove background</h1>\s*<a class="emr-rate-us" href="https://wordpress\.org/support/plugin/enable-media-replace/reviews/\?filter=5#new-post" target="_blank"~', $output );
 		$this->assertSame( 1, substr_count( $output, 'class="emr-rate-us"' ) );
+	}
+
+	/**
+	 * Runs $callback with ShortPixel Image Optimizer active and holding $key
+	 * (EMR_TestSpio, see tests/SpioTestDoubles.php), on a fresh
+	 * ApiKeyManager; both are put back afterwards.
+	 *
+	 * @param string   $key       The key ShortPixel Image Optimizer holds.
+	 * @param callable $callback  The test body.
+	 * @param bool     $unlimited Whether its quota says the key is on an Unlimited plan.
+	 * @return mixed What $callback returns.
+	 */
+	private function withSpioKey( $key, $callback, $unlimited = true ) {
+		return EMR_TestSpio::with( $key, $callback, $unlimited );
+	}
+
+	/**
+	 * The single screens keep the account row collapsed on the Free plan;
+	 * with a key to suggest it is open, so the suggestion is seen.
+	 */
+	public function test_account_row_opens_with_the_suggestion_of_the_shortpixel_image_optimizer_key() {
+		$id = $this->upload();
+		$this->assertFalse( ApiKeyManager::getInstance()->hasApiKey(), 'Precondition.' );
+
+		$output = $this->withSpioKey(
+			'spioEFGHIJKLMNOPwxyz',
+			function () use ( $id ) {
+				list( , $output ) = $this->load( $id );
+				return $output;
+			}
+		);
+
+		$this->assertMatchesRegularExpression( '/<details class="emr-sp-account emr-collapsible emr-sp-account-background" data-confirm-remove="[^"]+" open>/', $output );
+		$this->assertStringContainsString( 'Free plan (10 images)', $output );
+		$this->assertStringContainsString( 'ShortPixel Image Optimizer key available', $output );
+		$this->assertSame( 1, substr_count( $output, 'id="emr-spio-key-suggestion"' ) );
+		$this->assertStringContainsString( '<code class="emr-sp-suggestion-key">spio************wxyz</code>', $output );
+		$this->assertStringContainsString( 'id="emr-use-spio-key"', $output );
+		$this->assertStringNotContainsString( 'spioEFGHIJKLMNOPwxyz', $output );
 	}
 }
