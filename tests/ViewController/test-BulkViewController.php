@@ -386,9 +386,16 @@ class BulkViewControllerTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'The Free plan includes 10 background removals and image upscales.', $html );
 		$this->assertStringContainsString( 'placeholder="Paste your API key"', $html );
 		$this->assertStringContainsString( 'utm_source=', BulkViewController::SIGNUP_URL );
-		// esc_url() writes & as &#038;, wp_kses() (the warning) normalises it to &amp;.
-		$signup = '/href="' . str_replace( '&', '&(?:#038|amp);', preg_quote( BulkViewController::SIGNUP_URL, '/' ) ) . '"/';
-		$this->assertSame( 2, preg_match_all( $signup, $html ), 'The warning and the account row link to the sign-up page with UTM parameters.' );
+		// How the & of the URL is written (&#038;, &amp;, &#38;) is up to esc_url() and wp_kses(), and
+		// differs between WordPress versions: the links are compared decoded, as a browser reads them.
+		preg_match_all( '/href="([^"]*)"/', $html, $hrefs );
+		$signup = array();
+		foreach ( $hrefs[1] as $href ) {
+			if ( BulkViewController::SIGNUP_URL === html_entity_decode( $href, ENT_QUOTES, 'UTF-8' ) ) {
+				$signup[] = $href;
+			}
+		}
+		$this->assertCount( 2, $signup, 'The warning and the account row link to the sign-up page with UTM parameters.' );
 		$this->assertStringContainsString( 'Bulk Enhance needs a ShortPixel API key on an Unlimited plan.', $html );
 	}
 
