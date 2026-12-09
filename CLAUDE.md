@@ -384,6 +384,13 @@ docs/                      - the documentation and test plan, the bulk design no
   prepare loop and the cron loop stop at 90 % of the budget, through
   `EnvHelper`). The design note is `docs/BULK.md`. The bulk needs an API key on an Unlimited plan
   (checked once per hour, transient `emr_bulk_plan_ok`).
+- **Hiding Bulk Enhance:** the filter `emr/feature/bulk` (default true,
+  `EnableMediaReplacePlugin::isBulkEnabled()`, read on every call) hides the
+  admin entry points: `menu()` does not register the Media > Bulk Enhance
+  page, `MediaLibraryFilterController` prints no dropdown (list, grid, media
+  modal) and filters nothing, and `UIHelper::featureNotice()` queues no
+  announcement and removes a stored one. The bulk AJAX actions and the cron
+  stay registered.
 - **Bulk screen:** `upload.php?page=emr-bulk` (`BulkViewController`,
   `manage_options`). The browser drives the queue like SPIO's bulk page:
   `js/bulk/emr-processor.js` posts ticks through the Web Worker

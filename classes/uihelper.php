@@ -1192,6 +1192,11 @@ class UIHelper
 	 * icons of img/icons/ (styles: css/notices.css, enqueued by
 	 * EnableMediaReplacePlugin::admin_scripts() on the notice screens).
 	 *
+	 * With Bulk Enhance switched off (`emr/feature/bulk`,
+	 * EnableMediaReplacePlugin::isBulkEnabled()) there is no page to announce:
+	 * nothing is queued, and an announcement queued earlier is removed from the
+	 * store.
+	 *
 	 * @return void
 	 */
 	public function featureNotice()
@@ -1200,6 +1205,12 @@ class UIHelper
 			return;
 		}
 		$notices = Notices::getInstance();
+		if (false === \emr()->isBulkEnabled()) {
+			if (false !== $notices->getNoticeByID(self::NOTICE_BULK_ENHANCE)) {
+				Notices::removeNoticeByID(self::NOTICE_BULK_ENHANCE);
+			}
+			return;
+		}
 		if (false !== $notices->getNoticeByID(self::NOTICE_NEW_FEATURE)) {
 			Notices::removeNoticeByID(self::NOTICE_NEW_FEATURE);
 		}

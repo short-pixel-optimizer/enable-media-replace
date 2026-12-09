@@ -176,6 +176,10 @@ To switch off the image upscale feature:
 
 ```add_filter( 'emr/feature/upscale', '__return_false' );```
 
+To hide Bulk Enhance (the Media > Bulk Enhance page, the "Any Bulk Enhance state" filter of the Media Library and the Bulk Enhance announcement):
+
+```add_filter( 'emr/feature/bulk', '__return_false' );```
+
 To switch off the remote notification system:
 
 ```add_filter( 'emr/feature/remote_notice', '__return_false' );```

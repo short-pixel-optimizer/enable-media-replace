@@ -121,6 +121,52 @@ class BulkViewControllerTest extends WP_UnitTestCase {
 		return ob_get_clean();
 	}
 
+	/**
+	 * The `emr/feature/bulk` filter (default true) takes the Bulk Enhance
+	 * page out of the Media menu; the hidden replace page stays registered.
+	 */
+	public function test_the_feature_filter_keeps_the_bulk_page_out_of_the_menu() {
+		global $submenu;
+		$saved = $submenu;
+		$slugs = function () {
+			$GLOBALS['submenu'] = array();
+			emr()->menu();
+			$entries = isset( $GLOBALS['submenu']['upload.php'] ) ? $GLOBALS['submenu']['upload.php'] : array();
+			return array_values( wp_list_pluck( $entries, 2 ) );
+		};
+
+		$this->assertTrue( emr()->isBulkEnabled(), 'The default.' );
+		$with = $slugs();
+		add_filter( 'emr/feature/bulk', '__return_false' );
+		$enabled = emr()->isBulkEnabled();
+		$without = $slugs();
+		remove_filter( 'emr/feature/bulk', '__return_false' );
+		$submenu = $saved;
+
+		$this->assertFalse( $enabled );
+		$this->assertSame( array( 'enable-media-replace/enable-media-replace.php', EnableMediaReplacePlugin::BULK_PAGE_SLUG ), $with, 'Control: both pages without the filter.' );
+		$this->assertSame( array( 'enable-media-replace/enable-media-replace.php' ), $without );
+	}
+
+	/** Any falsy answer of the filter counts as off, any truthy one as on: the result is a bool. */
+	public function test_the_feature_filter_answer_is_cast_to_a_bool() {
+		$zero = function () {
+			return 0;
+		};
+		$one  = function () {
+			return '1';
+		};
+		add_filter( 'emr/feature/bulk', $zero );
+		$off = emr()->isBulkEnabled();
+		remove_filter( 'emr/feature/bulk', $zero );
+		add_filter( 'emr/feature/bulk', $one );
+		$on = emr()->isBulkEnabled();
+		remove_filter( 'emr/feature/bulk', $one );
+
+		$this->assertFalse( $off );
+		$this->assertTrue( $on );
+	}
+
 	public function test_menu_registers_a_visible_bulk_page_under_media_for_administrators() {
 		global $submenu;
 		$submenu = array();

@@ -1233,6 +1233,36 @@ class UIHelperTest extends WP_UnitTestCase {
 		$this->assertSame( 'EMR002', $stored[0]->getID() );
 	}
 
+	/**
+	 * With Bulk Enhance switched off (`emr/feature/bulk`) there is no page to
+	 * announce: nothing is queued, and an announcement stored earlier is
+	 * removed.
+	 */
+	public function test_feature_notice_queues_nothing_and_removes_a_stored_one_when_bulk_is_switched_off() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$helper = UIHelper::getInstance();
+
+		add_filter( 'emr/feature/bulk', '__return_false' );
+		$helper->featureNotice();
+		$queued_while_off = NoticeController::getInstance()->getNoticeByID( UIHelper::NOTICE_BULK_ENHANCE );
+		remove_filter( 'emr/feature/bulk', '__return_false' );
+
+		$helper->featureNotice();
+		$queued_while_on = NoticeController::getInstance()->getNoticeByID( UIHelper::NOTICE_BULK_ENHANCE );
+		$stored_while_on = get_option( 'EnableMediaReplace-notices' );
+
+		add_filter( 'emr/feature/bulk', '__return_false' );
+		$helper->featureNotice();
+		$after = NoticeController::getInstance()->getNoticeByID( UIHelper::NOTICE_BULK_ENHANCE );
+		remove_filter( 'emr/feature/bulk', '__return_false' );
+
+		$this->assertFalse( $queued_while_off );
+		$this->assertIsObject( $queued_while_on, 'Control: queued without the filter.' );
+		$this->assertCount( 1, $stored_while_on );
+		$this->assertFalse( $after, 'The announcement is removed.' );
+		$this->assertSame( 0, NoticeController::getInstance()->countNotices() );
+	}
+
 	public function test_feature_notice_is_idempotent() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$helper = UIHelper::getInstance();

@@ -292,6 +292,29 @@ class PluginAdminScreensTest extends EMR_MainTestCase {
 		);
 	}
 
+	/**
+	 * With Bulk Enhance switched off (`emr/feature/bulk`), an announcement
+	 * stored earlier is dropped on the Media Library before the notices
+	 * print; without the filter the same call leaves it in place.
+	 */
+	public function test_set_screen_drops_a_stored_bulk_enhance_announcement_when_bulk_is_switched_off() {
+		$this->login_as( 'administrator' );
+		emr()->adminInit();
+		emr()->uiHelper()->featureNotice();
+		$this->assertIsObject( NoticeController::getInstance()->getNoticeByID( \EnableMediaReplace\UIHelper::NOTICE_BULK_ENHANCE ), 'Precondition: the announcement is stored.' );
+		$this->set_screen( 'upload' );
+
+		emr()->setScreen();
+		$kept = NoticeController::getInstance()->getNoticeByID( \EnableMediaReplace\UIHelper::NOTICE_BULK_ENHANCE );
+		add_filter( 'emr/feature/bulk', '__return_false' );
+		emr()->setScreen();
+		$dropped = NoticeController::getInstance()->getNoticeByID( \EnableMediaReplace\UIHelper::NOTICE_BULK_ENHANCE );
+		remove_filter( 'emr/feature/bulk', '__return_false' );
+
+		$this->assertIsObject( $kept, 'Control: kept without the filter.' );
+		$this->assertFalse( $dropped );
+	}
+
 	public function test_set_screen_does_nothing_on_another_screen() {
 		$this->login_as( 'administrator' );
 		emr()->adminInit();

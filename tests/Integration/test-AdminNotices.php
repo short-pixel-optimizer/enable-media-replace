@@ -384,6 +384,35 @@ class AdminNoticesTest extends EMR_AjaxTestCase {
 		$this->assertSame( array( UIHelper::NOTICE_BULK_ENHANCE ), $this->renderedIds( $html ) );
 	}
 
+	/**
+	 * Bulk Enhance switched off with the `emr/feature/bulk` filter: an
+	 * announcement stored by an earlier page is neither printed on the Media
+	 * Library nor kept in the store, and an EMR page queues no new one.
+	 */
+	public function test_a_stored_feature_notice_is_dropped_and_not_queued_again_when_bulk_is_switched_off() {
+		$this->api->setKnob( 'notices', array() );
+		$this->routeEmrPage();
+		$this->nextRequest();
+		$this->assertCount( 1, $this->storedWithId( UIHelper::NOTICE_BULK_ENHANCE ), 'Precondition: the announcement is stored.' );
+
+		add_filter( 'emr/feature/bulk', '__return_false' );
+		$this->onScreen( 'upload' );
+		$library = $this->renderNotices();
+		$this->nextRequest();
+		$stored_after_library = get_option( self::OPTION );
+		$this->routeEmrPage();
+		$this->nextRequest();
+		$this->onScreen( self::EMR_PAGE );
+		$page = $this->renderNotices();
+		$stored_after_page = get_option( self::OPTION );
+		remove_filter( 'emr/feature/bulk', '__return_false' );
+
+		$this->assertSame( array(), $this->renderedIds( $library ) );
+		$this->assertFalse( $stored_after_library, 'The store is empty again.' );
+		$this->assertSame( array(), $this->renderedIds( $page ) );
+		$this->assertFalse( $stored_after_page );
+	}
+
 	public function test_a_dismissed_feature_notice_stays_hidden_on_later_pages() {
 		$this->api->setKnob( 'notices', array() );
 		$this->routeEmrPage();
