@@ -241,6 +241,13 @@ docs/                      - the documentation and test plan, the bulk design no
   `js/remove_bg.js` enables and disables each pair together. The preview
   panes are no taller than the window allows (`scss/remove_background.scss`),
   so that this first set is on screen without scrolling.
+- **Document panes of the replace screen:** for a file that is not an image
+  (`UIHelper::getPreviewFile()`), the pane shows the icon, the file name
+  (`.textlayer`, printed through `esc_html()`, always present in a document
+  pane) and the size under it. The "New" pane starts with an empty layer and
+  no size; `js/emr_admin.js` writes the chosen file's name and size and adds
+  `is-selected` to the pane (images too), which hides the invitation text of
+  a document and colours the border (`scss/single.scss`).
 - **Permissions:** `EnableMediaReplacePlugin::checkImagePermission($post)`
   is the single gate. Users without `edit_others_posts` are "author
   restricted": no remove background, no upscale and no replace-and-search.

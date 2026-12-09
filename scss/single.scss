@@ -95,6 +95,61 @@
 	display: none;
 }
 
+// A chosen file marks the "New" pane (js/emr_admin.js adds is-selected), so
+// that it is clear a file is ready to replace the current one.
+// The selector outweighs admin.css's border of the pane.
+.emr_upload_form .image_chooser.wrapper .image_previews .image_placeholder.upload-file-action.is-selected {
+	border-color: $blue_default;
+	box-shadow: 0 0 0 1px $blue_default;
+}
+
+// Documents (anything that is not an image) on the replace screen: the icon
+// in the middle, the file name under it and the file size under the name.
+// In the "New" pane the invitation text sits under the icon instead of on
+// it, and makes room for the name and size once a file is chosen.
+.emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder.is_document {
+	.textlayer {
+		top: calc(50% + 44px);
+		left: 5%;
+		right: 5%;
+		transform: none;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: $black_default;
+		font-size: 14px;
+		font-weight: 600;
+		line-height: 1.4;
+		text-align: center;
+		overflow-wrap: anywhere;
+		// At most two lines, so that a long name never reaches the size under it.
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		overflow: hidden;
+		opacity: 1;
+		z-index: 0; // Under the click layer of the "New" pane.
+	}
+
+	.image_size {
+		top: calc(50% + 92px);
+		bottom: auto;
+		color: $emr-text-muted;
+		font-size: 12px;
+	}
+
+	&.upload-file-action {
+		.drag-and-drop-title span {
+			left: 0;
+			top: calc(50% + 56px);
+			transform: none;
+			box-sizing: border-box;
+		}
+
+		&.is-selected .drag-and-drop-title span { display: none; }
+	}
+}
+
 // Replace screen: the image size on the title line, next to "Current" /
 // "New", as on the upscale screen (remove_background.scss), not over the image.
 .emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder.is_image {

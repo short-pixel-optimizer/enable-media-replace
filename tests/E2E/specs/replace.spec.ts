@@ -22,6 +22,7 @@
  *     screen with the prefilter's reason, and a prefilter that verifies
  *     core's `media-form` nonce accepts the replace form.
  */
+import type { Locator } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { ErrorScreen, ReplaceScreen, fixtureFile } from '../helpers/emr';
 import { expectSuccessThenRedirect, fetchBytes, paddedJpeg, submitReplace } from '../helpers/journeys';
@@ -488,4 +489,53 @@ test.describe('Replace: upload prefilter', () => {
 		const styled = await page.locator('.emr_upload_form [style]').evaluateAll((els) => els.map((el) => el.className));
 		expect(styled).toEqual([]);
 	});
+	test('a document shows its name in both panes, and a chosen file takes the place of the upload text', async ({ page, emr }) => {
+		const xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+		const current = await emr.uploadFixture('test-sheet.xlsx', { as: 'plan-november.xlsx' });
+		const screen = new ReplaceScreen(page);
+		await screen.goto(current.id);
+		const invitation = screen.uploadPreview.locator('.drag-and-drop-title span');
+		const iconBottom = async (pane: Locator) => {
+			const box = await pane.locator('.dashicons').boundingBox();
+			return box!.y + box!.height;
+		};
+
+		// Before: the current file by name and size; the upload text under the icon, not across it.
+		await expect(screen.currentPreview.locator('.textlayer')).toHaveText('plan-november.xlsx');
+		await expect(screen.currentPreview.locator('.textlayer')).toBeVisible();
+		await expect(screen.currentPreview.locator('.image_size')).toBeVisible();
+		await expect(screen.currentPreview.locator('.image_size')).not.toHaveText('');
+		await expect(invitation).toBeVisible();
+		expect((await invitation.boundingBox())!.y).toBeGreaterThanOrEqual(await iconBottom(screen.uploadPreview));
+		await expect(screen.uploadPreview.locator('.textlayer')).toBeHidden();
+		await expect(screen.uploadPreview.locator('.image_size')).toHaveText('');
+		await expect(screen.uploadPreview).not.toHaveClass(/is-selected/);
+		const idle = await screen.uploadPreview.evaluate((el) => getComputedStyle(el).borderTopColor);
+
+		// After: the chosen file by name and size, no upload text, a marked pane.
+		await screen.fileInput.setInputFiles({ ...fixtureFile('test-sheet.xlsx'), name: 'plan-december.xlsx', mimeType: xlsx });
+		await expect(screen.uploadPreview).toHaveClass(/is-selected/);
+		await expect(screen.uploadPreview.locator('.textlayer')).toHaveText('plan-december.xlsx');
+		await expect(screen.uploadPreview.locator('.textlayer')).toBeVisible();
+		expect((await screen.uploadPreview.locator('.textlayer').boundingBox())!.y).toBeGreaterThanOrEqual(await iconBottom(screen.uploadPreview));
+		await expect(screen.uploadPreview.locator('.image_size')).toBeVisible();
+		await expect(screen.uploadPreview.locator('.image_size')).toHaveText(/^\d+\.\d\d\s+B$/);
+		await expect(invitation).toBeHidden();
+		await expect(screen.uploadPreview.locator('.drag-and-drop-title'), 'the click layer stays').toBeVisible();
+		expect(await screen.uploadPreview.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toBe(idle);
+		await expect(screen.currentPreview.locator('.textlayer')).toHaveText('plan-november.xlsx');
+		await expect(screen.submit).toBeEnabled();
+	});
+
+	test('a chosen image marks the New pane as well', async ({ page, emr }) => {
+		const screen = new ReplaceScreen(page);
+		await screen.goto(emr.seed.attachment_id);
+		await expect(screen.uploadPreview).not.toHaveClass(/is-selected/);
+
+		await screen.fileInput.setInputFiles(await emr.generatedFile(320, 200, { format: 'png', name: 'new.png' }));
+
+		await expect(screen.uploadPreview).toHaveClass(/is-selected/);
+		await expect(screen.uploadPreview).toHaveClass(/is_image/);
+	});
+
 });

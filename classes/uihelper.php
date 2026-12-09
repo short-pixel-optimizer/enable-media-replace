@@ -559,7 +559,9 @@ class UIHelper
    * The text layer shows the file name when $attach_id > 0, and the box
    * carries the file's MIME type (falling back to the post MIME type when
    * the server cannot detect it) and its size. The replace screen also calls
-   * it with -1 and `is_upload => true` to render the upload drop zone.
+   * it with -1 and `is_upload => true` to render the upload drop zone: that
+   * pane has an empty text layer and no size, since no file is chosen yet
+   * (js/emr_admin.js fills both in).
    *
    * @param int    $attach_id Attachment ID, or a value <= 0 for no file name.
    * @param object $file      FileModel (getFileName(), getMime(), getFileSize()).
@@ -589,7 +591,7 @@ class UIHelper
 			'is_upload' => false,
       'layer' => $filename,
       'mime_type' => $mime_type,
-      'file_size' => $file->getFileSize(),
+      'file_size' => ($attach_id > 0) ? $file->getFileSize() : false, // The upload pane has no file yet.
     );
 		$args = wp_parse_args($args, $defaults);
 
@@ -641,27 +643,26 @@ class UIHelper
    * true it contains the "New" title, the `userfile` file input and the
    * drag-and-drop label; otherwise a "Current" title (or "Preview" with
    * `remove_bg_ui` or `upscale_ui`) and the given image HTML. Then the icon,
-   * the text layer (only when setSourceSizes() found full dimensions above
-   * zero), the remove-background or upscale overlay when requested, and the
-   * formatted file size.
+   * the text layer (when setSourceSizes() found full dimensions above zero,
+   * and always in a document pane, where it holds the file name: empty in the
+   * upload pane until js/emr_admin.js writes the name of the chosen file), the
+   * remove-background or upscale overlay when requested, and the formatted
+   * file size.
    *
    * @param array $args {
    *     @type string      $image        HTML of the image; default ''.
-   *     @type string      $icon         Dashicons class; default 'dashicons-media-document'.
-   *     @type string      $layer        Text layer; default "full_width x full_height".
+   *     @type string      $icon         Dashicons class, printed through esc_attr(); default 'dashicons-media-document'.
+   *     @type string|bool $layer        Text layer, printed through esc_html(); default "full_width x full_height".
    *     @type bool        $is_image     Default true.
    *     @type bool        $is_document  Default false.
    *     @type bool        $is_upload    Right-side upload interface; default false.
-   *     @type string|bool $mime_type    Written to data-filetype; default false (omitted).
+   *     @type string|bool $mime_type    Written to data-filetype through esc_attr(); default false (omitted).
    *     @type int|bool    $file_size    Bytes, shown through size_format(); default false (empty).
    *     @type bool        $remove_bg_ui Adds the "Removing background…" overlay; default false.
    *     @type bool        $upscale_ui   Adds the "Upscaling image…" overlay instead, with the same
    *                                     "Preview" title; wins over `remove_bg_ui`; default false.
    * }
    * @return string HTML.
-   *
-   * @todo `mime_type`, `layer` (a file name in getPreviewFile()) and `icon`
-   *       are printed without escaping. Wrap them in esc_attr() / esc_html().
    */
   public function getPlaceHolder($args)
   {
@@ -705,7 +706,7 @@ class UIHelper
     $filetype = '';
     if ($args['mime_type'])
     {
-      $filetype = 'data-filetype="' . $args['mime_type'] . '"';
+      $filetype = 'data-filetype="' . esc_attr($args['mime_type']) . '"';
     }
 
     $filesize = ($args['file_size']) ? $args['file_size'] : '';
@@ -734,11 +735,12 @@ class UIHelper
 			$output .= "<span class='upload-title'>" . $title . "</span>";
     	$output .= $args['image'];
 		}
-    $output .= "<div class='dashicons $icon'>&nbsp;</div>";
+    $output .= "<div class='dashicons " . esc_attr($icon) . "'>&nbsp;</div>";
 
-    if ($this->full_width > 0 && $this->full_height > 0)
+    // A document pane always has the layer: it shows the file name, and js/emr_admin.js writes the name of a chosen file into it.
+    if (($this->full_width > 0 && $this->full_height > 0) || true == $args['is_document'])
     {
-      $output .= "<span class='textlayer'>" . $args['layer'] . "</span>";
+      $output .= "<span class='textlayer'>" . esc_html((string) $args['layer']) . "</span>";
     }
 		if ('' !== $args['hint'])
 		{

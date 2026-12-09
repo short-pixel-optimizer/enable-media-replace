@@ -165,6 +165,9 @@
 
       preview.querySelectorAll('img').forEach(function(image) { image.remove(); });
       preview.classList.remove('is_image', 'not_image', 'is_document');
+      // The pane is marked while it holds a chosen file (css/single.css: the border, and for a
+      // document the file name in place of the invitation text).
+      preview.classList.toggle('is-selected', file !== null);
       var is_empty = false;
 
       if (file !== null) /// file is null when empty, or error

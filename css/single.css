@@ -509,6 +509,48 @@
   display: none;
 }
 
+.emr_upload_form .image_chooser.wrapper .image_previews .image_placeholder.upload-file-action.is-selected {
+  border-color: #1ABDCA;
+  box-shadow: 0 0 0 1px #1ABDCA;
+}
+
+.emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder.is_document .textlayer {
+  top: calc(50% + 44px);
+  left: 5%;
+  right: 5%;
+  transform: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #001E24;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  opacity: 1;
+  z-index: 0;
+}
+.emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder.is_document .image_size {
+  top: calc(50% + 92px);
+  bottom: auto;
+  color: #50575e;
+  font-size: 12px;
+}
+.emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder.is_document.upload-file-action .drag-and-drop-title span {
+  left: 0;
+  top: calc(50% + 56px);
+  transform: none;
+  box-sizing: border-box;
+}
+.emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder.is_document.upload-file-action.is-selected .drag-and-drop-title span {
+  display: none;
+}
+
 .emr_upload_form:not(#remove-background-form) .image_chooser .image_previews .image_placeholder.is_image .upload-title {
   width: auto;
   left: auto;
