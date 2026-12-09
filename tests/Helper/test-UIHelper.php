@@ -910,55 +910,92 @@ class UIHelperTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * UIHelper::getPlaceHolder() prints `mime_type` into the data-filetype
-	 * attribute without esc_attr(). A value containing a double quote ends the
-	 * attribute and injects markup. The correct behaviour is
-	 * esc_attr( $args['mime_type'] ).
-	 *
-	 * How to recognise the fix: the quote comes out as &quot; and the
-	 * assertStringContainsString on the raw attribute fails.
+	 * The MIME type is printed into the data-filetype attribute through
+	 * esc_attr(): a double quote in the value does not end the attribute.
+	 * A regular type comes out as it is, for js/emr_admin.js to compare.
 	 */
-	public function test_placeholder_prints_the_mime_type_unescaped_pinned_for_deferred_fix() {
-		$html = UIHelper::getInstance()->getPlaceHolder( array( 'mime_type' => 'image/x" data-emr-injected="1' ) );
+	public function test_placeholder_escapes_the_mime_type() {
+		$helper = UIHelper::getInstance();
 
-		$this->assertStringContainsString( 'data-filetype="image/x" data-emr-injected="1"', $html );
-		$this->assertStringNotContainsString( '&quot;', $html );
+		$html = $helper->getPlaceHolder( array( 'mime_type' => 'image/x" data-emr-injected="1' ) );
+
+		$this->assertStringContainsString( 'data-filetype="image/x&quot; data-emr-injected=&quot;1"', $html );
+		$this->assertStringNotContainsString( 'data-emr-injected="1"', $html );
+		$this->assertStringContainsString( 'data-filetype="image/svg+xml"', $helper->getPlaceHolder( array( 'mime_type' => 'image/svg+xml' ) ) );
 	}
 
 	/**
-	 * UIHelper::getPlaceHolder() prints `layer` (a file name when it comes
-	 * from getPreviewFile()) without esc_html(). A file name with markup ends
-	 * up as markup in the admin screen. The correct behaviour is
-	 * esc_html( $args['layer'] ).
-	 *
-	 * How to recognise the fix: the layer comes out as &lt;b&gt; and the
-	 * assertStringContainsString on the raw tag fails.
+	 * The layer (a file name when it comes from getPreviewFile()) is printed
+	 * through esc_html(): a file name with markup stays text.
 	 */
-	public function test_placeholder_prints_the_layer_unescaped_pinned_for_deferred_fix() {
+	public function test_placeholder_escapes_the_layer() {
 		$helper = UIHelper::getInstance();
 		$this->set_prop( $helper, 'full_width', 640 );
 		$this->set_prop( $helper, 'full_height', 480 );
 
 		$html = $helper->getPlaceHolder( array( 'layer' => '<b class="emr-injected">x"y.pdf</b>' ) );
 
-		$this->assertStringContainsString( "<span class='textlayer'><b class=\"emr-injected\">x\"y.pdf</b></span>", $html );
-		$this->assertStringNotContainsString( '&lt;', $html );
+		$this->assertStringContainsString( "<span class='textlayer'>&lt;b class=&quot;emr-injected&quot;&gt;x&quot;y.pdf&lt;/b&gt;</span>", $html );
+		$this->assertStringNotContainsString( '<b class="emr-injected">', $html );
 	}
 
 	/**
-	 * UIHelper::getPlaceHolder() prints `icon` into a single-quoted class
-	 * attribute without esc_attr(). A value containing a single quote ends the
-	 * attribute and injects markup. The correct behaviour is
-	 * esc_attr( $icon ).
-	 *
-	 * How to recognise the fix: the quote comes out as &#039; and the
-	 * assertStringContainsString on the raw attribute fails.
+	 * A document pane has the text layer without image dimensions: the file
+	 * name for an attachment, escaped; nothing for an image pane.
 	 */
-	public function test_placeholder_prints_the_icon_unescaped_pinned_for_deferred_fix() {
+	public function test_placeholder_of_a_document_has_the_layer_without_full_sizes() {
+		$helper = UIHelper::getInstance();
+		$this->set_prop( $helper, 'full_width', 0 );
+		$this->set_prop( $helper, 'full_height', 0 );
+
+		$document = $helper->getPlaceHolder( array( 'is_image' => false, 'is_document' => true, 'layer' => 'plan <2027>.xlsx' ) );
+		$image    = $helper->getPlaceHolder( array( 'layer' => 'plan.xlsx' ) );
+
+		$this->assertStringContainsString( "<span class='textlayer'>plan &lt;2027&gt;.xlsx</span>", $document );
+		$this->assertStringNotContainsString( 'textlayer', $image );
+	}
+
+	/**
+	 * The document panes of the replace screen for a file that is not an
+	 * image: "Current" names the file and gives its size, "New" has an empty
+	 * layer for the script to fill and no size, since no file is chosen yet.
+	 */
+	public function test_get_preview_file_of_a_document_names_it_and_the_upload_zone_starts_empty() {
+		$path = get_temp_dir() . 'emr-sheet.xlsx';
+		file_put_contents( $path, str_repeat( 'x', 2048 ) );
+		$this->temp_files[] = $path;
+		$id   = self::factory()->attachment->create_object(
+			array(
+				'file'           => $path,
+				'post_mime_type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+			)
+		);
+		$file   = emr()->filesystem()->getFile( $path );
+		$helper = UIHelper::getInstance();
+		$helper->setSourceSizes( $id );
+
+		$current = $helper->getPreviewFile( $id, $file );
+		$upload  = $helper->getPreviewFile( -1, $file, array( 'is_upload' => true ) );
+
+		$this->assertStringContainsString( 'not_image is_document', $current );
+		$this->assertStringContainsString( "<span class='textlayer'>emr-sheet.xlsx</span>", $current );
+		$this->assertStringContainsString( "<div class='image_size'>2 KB</div>", $current );
+		$this->assertStringContainsString( 'not_image is_document upload-file-action', $upload );
+		$this->assertStringContainsString( "<span class='textlayer'></span>", $upload );
+		$this->assertStringContainsString( "<div class='image_size'></div>", $upload, 'Not the size of the current file.' );
+		$this->assertStringNotContainsString( 'emr-sheet.xlsx', $upload );
+	}
+
+	/**
+	 * The icon class is printed into the single-quoted class attribute
+	 * through esc_attr(): a single quote in the value does not end the
+	 * attribute.
+	 */
+	public function test_placeholder_escapes_the_icon() {
 		$html = UIHelper::getInstance()->getPlaceHolder( array( 'icon' => "dashicons-no' data-emr-injected='1" ) );
 
-		$this->assertStringContainsString( "<div class='dashicons dashicons-no' data-emr-injected='1'>", $html );
-		$this->assertStringNotContainsString( '&#039;', $html );
+		$this->assertStringContainsString( "<div class='dashicons dashicons-no&#039; data-emr-injected=&#039;1'>", $html );
+		$this->assertStringNotContainsString( "data-emr-injected='1'", $html );
 	}
 
 	/* ------------------------------------------------------------------
