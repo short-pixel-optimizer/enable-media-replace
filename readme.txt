@@ -3,9 +3,9 @@ Contributors: ShortPixel
 Donate link: https://www.paypal.me/resizeImage
 Tags: replace image, replace media, remove background, upscale image, change media
 Requires at least: 5.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 5.0.0
+Stable tag: 5.0.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -220,6 +220,42 @@ To change the default width below which the bulk upscales images (in pixels):
 8. The Media Library filtered on the images a bulk upscaled.
 
 == Changelog ==
+
+= 5.0.1 =
+
+🔧 The Polish & Hardening Update
+
+Release Date: December 10, 2026
+
+✨ New Features
+
+* Hide Bulk Enhance: The new `emr/feature/bulk` filter hides the Bulk Enhance page, its filter in the Media Library and its announcement.
+* Buttons Under the Previews: The Preview, Replace and Cancel buttons are repeated right under the previews of the remove background and upscale screens, so you can reach them without scrolling.
+* ShortPixel Image Optimizer Key: If ShortPixel Image Optimizer is active with an API key on an Unlimited plan, the remove background, upscale and Bulk Enhance screens now offer to use that key with one click.
+
+⚙️ Improvements
+
+* Replacing Documents: When you replace a file that is not an image (Excel, Word, PowerPoint, PDF, ZIP and others), the replace screen now shows the name of the current file and the name and size of the file you chose, so it is clear that a file was selected.
+* Safer File Swap: The new file is now copied in place before the old files are removed. If the copy fails (for example in a folder that is not writable), the current file stays where it was and the error screen shows the reason.
+* Messages from Other Plugins: When another plugin refuses the uploaded file, its own message is now shown on the error screen.
+* Rate Us: A "Rate Us!" button was added to the header of the plugin's screens, with a review link on the success screen and on the Bulk Enhance page.
+* Cleaner Screens: The plugin's screens no longer use inline styles.
+* WordPress 7.2: Tested with WordPress 7.2.
+
+🔒 Security
+
+* Serialized Data: When updating links in the database after a replacement, a stored value that contains an escaped serialized string is now left exactly as it was, and the file names, file types and icons shown in the previews are escaped. Safely disclosed through the Patchstack team.
+* Multisite Folders: On the main site of a multisite network, the check that keeps a replaced file out of the folders of the other sites now works whatever the letter case of the path and also through symbolic links. Safely disclosed through the WPScan team.
+
+🛠️ Fixes
+
+* Restricted Servers: "Replace the file, use the new file name, and update all links" works again on servers with `open_basedir` restrictions where the uploads folder is a symbolic link.
+* Upload Checks of Other Plugins: Plugins that verify the WordPress upload form no longer reject a file sent from the replace screen.
+* Multisite Folder Names: On the main site of a multisite network, a folder whose name only begins with "sites" is no longer refused as a new location.
+* Replace Button: The Replace button no longer stays disabled when the notice of another plugin shows its own button above the replace form.
+* Small Images: A chosen image or a background removal result that is smaller than the preview area is now shown at its own size, centered, and no longer enlarged.
+
+Update now for safer replacements and a smoother experience! 🚀
 
 = 5.0.0 =
 
