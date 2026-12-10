@@ -56,4 +56,6 @@ $emr_errors = '<span class="hidden" data-check-media-fatalerrors-finished data-s
 		<a class="button" href="<?php echo esc_url(\EnableMediaReplace\Controller\MediaLibraryFilterController::getInstance()->getUrl('upscale')); ?>" <?php echo $controller->operationOnly('upscale'); ?>><?php esc_html_e('View in Media Library', 'enable-media-replace'); ?></a>
 		<a class="button" href="<?php echo esc_url(admin_url('upload.php')); ?>" <?php echo $controller->operationOnly('restore'); ?>><?php esc_html_e('View in Media Library', 'enable-media-replace'); ?></a>
 	</nav>
+
+	<?php echo \emr()->uiHelper()->getReviewArea(); // Escaped in UIHelper. ?>
 </section>

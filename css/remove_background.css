@@ -11,13 +11,13 @@
   align-items: stretch;
 }
 #remove-background-form .image_placeholder {
-  width: 100% !important;
-  max-width: none !important;
-  height: 520px !important;
+  width: 100%;
+  max-width: none;
+  height: clamp(280px, 100vh - 290px, 520px);
   min-height: 280px;
-  margin: 0 !important;
+  margin: 0;
   padding: 38px 14px 38px;
-  border: none !important;
+  border: none;
   border-radius: 10px;
   background: #fafafa;
   display: flex;
@@ -89,7 +89,7 @@
     grid-template-columns: 1fr;
   }
   #remove-background-form .image_placeholder {
-    height: 360px !important;
+    height: 360px;
   }
 }
 #remove-background-form #color_range {
@@ -198,7 +198,7 @@
   height: 100%;
 }
 #remove-background-form .preview-area h1 {
-  color: red !important;
+  color: red;
 }
 
 /*# sourceMappingURL=remove_background.css.map */

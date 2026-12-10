@@ -20,8 +20,10 @@
  * reaches zero; the timeout comes from `emr_success_options.timeout`
  * (filter `emr/success/timeout`, default 5).
  *
- * Header: the white `.emr-page-header` bar (css/single.css), then the
- * "replaced" heading and the reminder to clear a CDN or cache.
+ * Header: the white `.emr-page-header` bar (css/single.css) with the
+ * "Rate Us!" button, then the "replaced" heading and the reminder to clear a
+ * CDN or cache. The review line (UIHelper::getReviewLine()) sits above the
+ * countdown.
  *
  * Hooks fired: filter `emr/upsell` (default current_user_can('install_plugins'))
  * gates the ShortPixel Image Optimizer recommendation line.
@@ -40,6 +42,7 @@ use EnableMediaReplace\ShortPixelLogger\ShortPixelLogger as Log;
 <div class="wrap emr-success-wrap">
 <header class="emr-page-header">
 	<h1><?php esc_html_e('Enable Media Replace', 'enable-media-replace'); ?></h1>
+	<?php echo \emr()->uiHelper()->getRateUsButton(); // Escaped in UIHelper. ?>
 </header>
 <hr class="wp-header-end">
 
@@ -54,6 +57,8 @@ use EnableMediaReplace\ShortPixelLogger\ShortPixelLogger as Log;
 
 		<p><?php printf(esc_html__('Try the %sShortPixel Image Optimizer%s plugin!', 'enable-media-replace'), '<a href="https://wordpress.org/plugins/shortpixel-image-optimiser/" target="_blank">', '</a>'); ?></p>
 	<?php } ?>
+
+	<?php echo \emr()->uiHelper()->getReviewLine(); // Escaped in UIHelper. ?>
 
 	<p><?php _e('You will be redirected to the image screen in a few seconds.', 'enable-media-replace');
 		printf(esc_html__('( %s ) or %s click here to continue %s', 'enable-media-replace'), '<span id="redirect_counter"></span>',

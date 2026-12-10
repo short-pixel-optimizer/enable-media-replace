@@ -27,6 +27,10 @@
  * triggers the AJAX call with the checked factor; the result panel's text layer then
  * shows the new dimensions. The Replace submit button stays disabled until a preview
  * succeeds. The result preview is a placeholder with `upscale_ui`.
+ * views/preview-actions.php repeats Preview, Replace and Cancel right under the
+ * previews (`#emr_preview_button_top`, `#replace_image_button_top`), with a hint
+ * about the settings below; the script treats each pair as one, and the first
+ * Preview button is disabled for an image that is too large as well.
  *
  * Includes views/shortpixel-account.php with `$emr_account_context` 'upscale' (the
  * collapsible API key row, for users with `manage_options`) and views/upsell.php.
@@ -75,6 +79,7 @@ $scale_checked = false;
 <div class="wrap emr_upload_form emr-upscale-form" id="remove-background-form">
 	<header class="emr-page-header">
 		<h1><?php esc_html_e('Enable Media Replace - Upscale image', 'enable-media-replace'); ?></h1>
+		<?php echo \emr()->uiHelper()->getRateUsButton(); // Escaped in UIHelper. ?>
 	</header>
 	<hr class="wp-header-end">
 	<?php \emr()->promoBanner()->render(); // The Black Friday banner, when its campaign runs. ?>
@@ -95,6 +100,18 @@ $scale_checked = false;
 						<?php echo $replace_image ?>
 
 				</div>
+
+				<?php
+				// Preview, Replace and Cancel, on screen without scrolling. Whether a factor is
+				// open to this image is known here already, above the options that list them.
+				$emr_preview_disabled = true;
+				foreach ($uiHelper->getUpscaleFactors() as $max_width) {
+					if ($image_width <= 0 || $max_width > $image_width) {
+						$emr_preview_disabled = false;
+					}
+				}
+				include __DIR__ . '/preview-actions.php';
+				?>
 
 				<?php
 				$emr_operation_current = 'upscale';

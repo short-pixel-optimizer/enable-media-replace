@@ -169,6 +169,53 @@ class MediaLibraryFilterControllerTest extends WP_UnitTestCase {
 		$this->assertContains( $post, array_map( 'intval', $posts->posts ), 'A later query of another post type in the same request is untouched.' );
 	}
 
+	/**
+	 * The `emr/feature/bulk` filter hides the dropdown of the list view; the
+	 * same screen prints it again once the filter is gone.
+	 */
+	public function test_the_feature_filter_hides_the_list_dropdown() {
+		set_current_screen( 'upload' );
+		add_filter( 'emr/feature/bulk', '__return_false' );
+		ob_start();
+		$this->controller->addFilterDropdown();
+		$hidden = ob_get_clean();
+		remove_filter( 'emr/feature/bulk', '__return_false' );
+		ob_start();
+		$this->controller->addFilterDropdown();
+		$shown = ob_get_clean();
+
+		$this->assertSame( '', $hidden );
+		$this->assertStringContainsString( '<select name="emr_bulk" id="emr_bulk">', $shown, 'Control: printed without the filter.' );
+	}
+
+	/** With the feature filter off, the query argument filters nothing: a stale link shows the whole library. */
+	public function test_the_feature_filter_leaves_the_library_unfiltered() {
+		list( $background, $upscale, $plain ) = $this->library();
+		$this->onUploadPage( 'background' );
+		$this->assertSame( array( $background ), $this->attachmentIds(), 'Control: filtered without the feature filter.' );
+		remove_filter( 'posts_where', array( $this->controller, 'filterAddWhere' ), 10 );
+
+		add_filter( 'emr/feature/bulk', '__return_false' );
+		$ids = $this->attachmentIds();
+		$has = has_filter( 'posts_where', array( $this->controller, 'filterAddWhere' ) );
+		remove_filter( 'emr/feature/bulk', '__return_false' );
+
+		$this->assertSame( array( $background, $upscale, $plain ), $ids );
+		$this->assertFalse( $has, 'No WHERE clause is attached.' );
+	}
+
+	/** With the feature filter off, the grid and media modal get no dropdown script. */
+	public function test_the_feature_filter_keeps_the_grid_script_away() {
+		add_filter( 'emr/feature/bulk', '__return_false' );
+		$this->controller->enqueueGridFilter();
+		$hidden = wp_script_is( 'emr_media_filter', 'enqueued' );
+		remove_filter( 'emr/feature/bulk', '__return_false' );
+		$this->controller->enqueueGridFilter();
+
+		$this->assertFalse( $hidden );
+		$this->assertTrue( wp_script_is( 'emr_media_filter', 'enqueued' ), 'Control: enqueued without the filter.' );
+	}
+
 	public function test_the_grid_script_is_enqueued_with_the_filters_for_the_media_views() {
 		$this->controller->enqueueGridFilter();
 

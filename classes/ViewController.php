@@ -29,7 +29,7 @@ use EnableMediaReplace\ShortPixelLogger\ShortPixelLogger as Log;
  * | 2    | ERROR_IMAGE_PERMISSION   | checkImagePermission() fails, or author restricted   |
  * | 3    | ERROR_FORM               | form field (attachment ID) missing                   |
  * | 4    | ERROR_TIME               | custom date cannot be parsed                         |
- * | 5    | ERROR_UPDATE_FAILED      | upload array reports an error (see UploadViewController::getUpload()) |
+ * | 5    | ERROR_UPDATE_FAILED      | upload array reports an error (see UploadViewController::getUpload()); `description` of the error data is shown |
  * | 6    | ERROR_SECURITY           | file type/extension not allowed                      |
  * | 7    | ERROR_UPLOAD_FAILED      | no uploaded file                                     |
  * | 8    | ERROR_NONCE              | nonce missing or invalid                             |
@@ -193,6 +193,10 @@ abstract class ViewController
 					break;
 					case self::ERROR_UPDATE_FAILED:
 					 $message = __('Updating the WordPress attachment failed', 'enable-media-replace');
+					 if (isset($errorData['description']))
+			 		 {
+						$description = $errorData['description'];
+			 		 }
 					break;
 					case self::ERROR_SECURITY:
 					 $message = __('The file upload was rejected for security reasons. WordPress might not allow uploading this extension or file type.', 'enable-media-replace');
@@ -245,6 +249,7 @@ abstract class ViewController
 					 $message = __('An unknown error has occurred.', 'enable-media-replace');
 					break;
 			 }
+
 
 			 if( false !== $message)
 			 	$this->view->errorMessage = $message;

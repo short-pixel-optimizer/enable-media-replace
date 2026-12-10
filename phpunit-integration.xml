@@ -26,11 +26,17 @@
 			     (second phpunit invocation made by the integration mode of
 			     bin/test.sh). -->
 			<exclude>./tests/Integration/test-ConstantsAndFilters.php</exclude>
+			<!-- Excluded: sets open_basedir for the rest of the process.
+			     Also in the IntegrationIsolated suite, as its last file. -->
+			<exclude>./tests/Integration/test-RestrictedBasedirReplace.php</exclude>
 		</testsuite>
 		<!-- Constant-defining tests: must run in their own PHP process
 		     (see the exclude above). -->
 		<testsuite name="IntegrationIsolated">
 			<file>./tests/Integration/test-ConstantsAndFilters.php</file>
+			<!-- Sets open_basedir, which a script cannot restore: keep it
+			     the last file of this suite. -->
+			<file>./tests/Integration/test-RestrictedBasedirReplace.php</file>
 		</testsuite>
 		<!-- Live-API smoke tests: cost real quota credits and need
 		     SHORTPIXEL_SMOKE_KEY. Excluded from plain runs by

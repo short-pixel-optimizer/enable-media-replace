@@ -69,7 +69,9 @@ class UploadViewController extends \EnableMediaReplace\ViewController
 	 * - checkImagePermission() on the attachment (ERROR_IMAGE_PERMISSION).
 	 * - getPost(), setView(), ReplaceController::setupParams() (its error and error data go
 	 *   to viewError()), then ReplaceController::run().
-	 * - On a true result, updateSettings() and viewSuccess().
+	 * - On a true result, updateSettings() and viewSuccess(). On a false result (the file
+	 *   could not be put in place), viewError() with the controller's last error and error
+	 *   data; the settings are not saved.
 	 *
 	 * @return void Normally never returns: every path ends in viewSuccess() or viewError().
 	 */
@@ -127,6 +129,13 @@ class UploadViewController extends \EnableMediaReplace\ViewController
 			// Save settings only on success run, to prevent bad data becoming default.
 			$this->updateSettings($params);
 			$this->viewSuccess();
+		}
+		elseif (false === $result)
+		{
+			$error = $replaceController->returnLastError();
+			$data = $replaceController->returnLastErrorData();
+			$this->viewError($error, $data);
+
 		}
 	}
 
@@ -284,11 +293,16 @@ class UploadViewController extends \EnableMediaReplace\ViewController
 	 * the core `wp_handle_upload_prefilter` filter, then runs wp_check_filetype_and_ext() on
 	 * the filtered array. A prefilter that rewrites the temporary file in place (an SVG
 	 * sanitizer) has therefore run when the type is checked. A non-numeric, non-empty
-	 * `error` set by a prefilter callback shows ERROR_UPDATE_FAILED; the callback's own
-	 * message is not shown. A file whose extension is not allowed shows ERROR_SECURITY,
-	 * unless the user has `unfiltered_upload`. No uploaded file shows ERROR_UPLOAD_FAILED.
-	 * `$new_filetype` is computed but unused, and the comment after the return is
-	 * unreachable.
+	 * `error` set by a prefilter callback shows ERROR_UPDATE_FAILED, with the callback's
+	 * own message in the `description` of the error data, so the error screen names the
+	 * reason the other plugin or theme gave. A file whose extension is not allowed shows
+	 * ERROR_SECURITY, unless the user has `unfiltered_upload`. No uploaded file shows
+	 * ERROR_UPLOAD_FAILED. `$new_filetype` is computed but unused, and the comment after
+	 * the return is unreachable.
+	 *
+	 * The replace form posts a `media-form` nonce as `_wpnonce` (views/screen.php), as
+	 * core's upload form does, for prefilter callbacks that verify core's upload nonce
+	 * (SVG Support: `wp_verify_nonce($_REQUEST['_wpnonce'], 'media-form')`).
 	 *
 	 * @hook filter wp_handle_upload_prefilter
 	 * @return array{0: string, 1: string} Temporary file path and original file name. On
@@ -305,9 +319,12 @@ class UploadViewController extends \EnableMediaReplace\ViewController
 
 			$uploadFileArray = apply_filters('wp_handle_upload_prefilter', $uploadFileArray); 
 
+
 			if (isset($uploadFileArray['error']) && ! is_numeric($uploadFileArray['error']) && $uploadFileArray['error']) 
 			{
-				$this->viewError(self::ERROR_UPDATE_FAILED);
+				
+				$errorArgs = ['description' => sprintf(__('Handle upload filter reported error. This might be caused by other plugins or themes : %s', 'enable-media-replace'),  $uploadFileArray['error']) ]; 
+				$this->viewError(self::ERROR_UPDATE_FAILED, $errorArgs );
 			}
 
 			$filedata = wp_check_filetype_and_ext($uploadFileArray["tmp_name"], $uploadFileArray["name"]);

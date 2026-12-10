@@ -152,6 +152,9 @@ classes/
     ReplaceController.php  - the replace flow (source/target, copy, metadata, replacer, dates, cache)
     MediaLibraryFilterController.php - the Bulk Enhance filter of the Media Library (list and grid dropdown, query on the marker meta)
     RemoteNoticeController.php - remote notices from api.shortpixel.com
+    DebugController.php    - EMR's view on SPIO's Debug tab (hooks shortpixel/settings/debug/sections) and its
+                             debug actions (reset queue, processor key, reset / trigger notices) on
+                             admin_post_emr_debug_<name>, one nonce per action, manage_options
     Bulk/                  - the bulk queue, ported from SPIO's queue layer (PSR-4, autoloaded)
       BulkAjaxController.php - wp_ajax_emr_bulk_process / _request / _settings, the two-tab processor key
       CronController.php   - WP-Cron ticks (event emr_bulk_cron) while the background_process setting is on
@@ -173,10 +176,12 @@ classes/
     RemoveBackgroundViewController.php - the remove-background screen and POST handler
     UpscaleViewController.php          - the upscale screen and POST handler (subclass: own template and nonce)
     BulkViewController.php             - the visible Media > Bulk Enhance page (slug emr-bulk, manage_options)
-  ajax.php                 - wp_ajax_emr_remove_background (also the upscale preview) / _save_api_key / _delete_api_key;
+    DebugViewController.php            - renders views/debug/view-debug.php inside SPIO's Debug tab (SPIO's markup and styles)
+  ajax.php                 - wp_ajax_emr_remove_background (also the upscale preview) / _save_api_key / _use_spio_api_key / _delete_api_key;
                              registers the bulk actions on BulkAjaxController::getInstance()
   api.php                  - the remove-background and upscale API client
-  ApiKeyManager.php        - the ShortPixel API key option and plan check
+  ApiKeyManager.php        - the ShortPixel API key option and plan check, the suggestion of SPIO's key
+  Integration/Spio.php     - SPIO's API key and plan, read through SPIO's own controllers (PSR-4)
   cache.php                - emrCache: cache-plugin detection and flushing
   uihelper.php             - UIHelper: screen URLs, previews, placeholders, author restriction,
                              isBackgroundRemovable() / isUpscalable() and the upscale factor table,
@@ -229,7 +234,20 @@ docs/                      - the documentation and test plan, the bulk design no
   Library as href fallback, handled in `js/emr_admin.js` (no inline handlers,
   no `javascript:` URLs). Elements are hidden with the `hidden` attribute, set
   by PHP for the initial state and toggled by the scripts; no inline styles.
-  The Preview button of both single screens is `#emr_preview_button`.
+  The Preview button of both single screens is `#emr_preview_button`; `views/preview-actions.php`
+  repeats Preview, Replace and Cancel right under the previews of the remove
+  background and upscale screens (`#emr_preview_button_top`,
+  `#replace_image_button_top`, with a hint about the settings below), and
+  `js/remove_bg.js` enables and disables each pair together. The preview
+  panes are no taller than the window allows (`scss/remove_background.scss`),
+  so that this first set is on screen without scrolling.
+- **Document panes of the replace screen:** for a file that is not an image
+  (`UIHelper::getPreviewFile()`), the pane shows the icon, the file name
+  (`.textlayer`, printed through `esc_html()`, always present in a document
+  pane) and the size under it. The "New" pane starts with an empty layer and
+  no size; `js/emr_admin.js` writes the chosen file's name and size and adds
+  `is-selected` to the pane (images too), which hides the invitation text of
+  a document and colours the border (`scss/single.scss`).
 - **Permissions:** `EnableMediaReplacePlugin::checkImagePermission($post)`
   is the single gate. Users without `edit_others_posts` are "author
   restricted": no remove background, no upscale and no replace-and-search.
@@ -295,6 +313,17 @@ docs/                      - the documentation and test plan, the bulk design no
   lines with the img/icons SVGs, the "Open Bulk Enhance" button) is built and
   escaped in PHP; `scss/notices.scss` compiles to `css/notices.css`, enqueued
   on those screens by `admin_scripts()`.
+- **Review links:** `UIHelper::REVIEW_URL` (the plugin's five-star review form
+  on WordPress.org) is the one target, always in a new tab. Three helpers
+  build the escaped markup with five star emoji (`getReviewStars()`):
+  `getRateUsButton()`, the "Rate Us!" button at the end of every
+  `.emr-page-header` (replace, remove background, upscale, success, bulk;
+  SPIO's header button; styles in `scss/_page-header.scss`);
+  `getReviewArea()`, the text and button that close the bulk dashboard and
+  finished panels (SPIO's "Rate ShortPixel"; `scss/bulk.scss`); and
+  `getReviewLine()`, the line above the countdown of the success screen.
+  They have no capability check: whoever reaches the screen sees them. The
+  error screen has no header bar and no review link.
 - **AI credits:** background removal and upscale use 8 AI credits per image
   (`ApiKeyManager::AI_CREDITS_PER_IMAGE`, the one place the number lives).
   `ApiKeyManager::getAiCredits()` reads the `PlanType` / `CaptionsCalls*`
@@ -307,6 +336,29 @@ docs/                      - the documentation and test plan, the bulk design no
   Unlimited plans get a monthly amount and the "Upgrade to Unlimited AI"
   button (`ApiKeyManager::UPGRADE_AI_URL`). Wording: an Unlimited key
   *unlocks* the features; only Unlimited AI is unlimited.
+- **ShortPixel Image Optimizer key suggestion:** without a stored key, the
+  account row (`views/shortpixel-account.php`: bulk, remove background,
+  upscale) suggests SPIO's API key when SPIO is active with a key on an
+  Unlimited plan (`ApiKeyManager::hasSpioKeySuggestion()`, a boolean).
+  `Integration/Spio.php` (PSR-4) is the only place that talks to SPIO, and
+  only through SPIO's classes: the key from
+  `ApiKeyController::getKeyForDisplay()` (verified, and never a key SPIO hides
+  with `SHORTPIXEL_HIDE_API_KEY`), the plan from `QuotaController::getQuota()`
+  (`unlimited`). EMR reads none of SPIO's options, asks the API nothing for
+  the suggestion and caches nothing. SPIO's controllers are left alone until
+  SPIO's first-time redirect is behind it (`redirectedSettings`,
+  `Spio::isOnboarded()`): creating its key controller before that redirects
+  and ends the request. A SPIO that throws counts as having no key. The row
+  is then open on every screen, its summary says "ShortPixel Image Optimizer
+  key available", the view masks the key, and "Use this key"
+  (`#emr-use-spio-key`) posts `wp_ajax_emr_use_spio_api_key` without a key:
+  `useSpioKey()` reads it on the server and saves it through
+  `saveAndVerify()` (the one API call, as for a typed key). The key itself
+  never reaches the browser. `emr/spio_key/suggest` switches the suggestion
+  off. Tests: `tests/SpioTestDoubles.php` (fake controllers, no SPIO class is
+  declared), the real plugin in `tests/Compat/test-CompatShortPixel.php`, and
+  in the browser the must-use stand-in `tests/E2E/mu-plugins/emr-e2e-spio-stub.php`
+  (options `emr_e2e_spio_key`, `emr_e2e_spio_plan`).
 - **Bulk queue:** `Controller/Bulk/` is a port of SPIO's queue layer on the
   bundled ShortQ module and keeps SPIO's class and method names so fixes
   port one-to-one. One queue (`InstallHelper::QUEUE_SLUG` / `QUEUE_NAME`)
@@ -339,6 +391,13 @@ docs/                      - the documentation and test plan, the bulk design no
   prepare loop and the cron loop stop at 90 % of the budget, through
   `EnvHelper`). The design note is `docs/BULK.md`. The bulk needs an API key on an Unlimited plan
   (checked once per hour, transient `emr_bulk_plan_ok`).
+- **Hiding Bulk Enhance:** the filter `emr/feature/bulk` (default true,
+  `EnableMediaReplacePlugin::isBulkEnabled()`, read on every call) hides the
+  admin entry points: `menu()` does not register the Media > Bulk Enhance
+  page, `MediaLibraryFilterController` prints no dropdown (list, grid, media
+  modal) and filters nothing, and `UIHelper::featureNotice()` queues no
+  announcement and removes a stored one. The bulk AJAX actions and the cron
+  stay registered.
 - **Bulk screen:** `upload.php?page=emr-bulk` (`BulkViewController`,
   `manage_options`). The browser drives the queue like SPIO's bulk page:
   `js/bulk/emr-processor.js` posts ticks through the Web Worker
@@ -489,3 +548,26 @@ used.
   (`assertMatchesRegularExpression`, `assertObjectHasProperty`).
 - Snapshot and restore every option, transient, meta value,
   constant-dependent state and filesystem fixture a test touches.
+
+## Changelog size (5000 words in readme.txt)
+
+The `== Changelog ==` section of `readme.txt` must stay under 5000 words.
+Older entries live in `changelog.txt` in the repository root (a plain list,
+newest first, no header, as in SPIO), and the readme's section ends with the
+`= EARLIER VERSIONS =` entry that links to it.
+
+- **Count before every release, and every time a changelog entry is written
+  or edited**, with the new entry already in place:
+
+  ```bash
+  awk '/^== Changelog ==/{f=1;next} /^== /{f=0} f' readme.txt | wc -w
+  ```
+
+- **Report the count in the hand-off**, never just "under the limit".
+- **Over 5000: say so clearly and stop before the release.** Do not shorten
+  or drop entries on your own. Propose which oldest versions to move, and
+  move them only when the maintainer agrees.
+- **Moving entries:** cut whole version blocks from the bottom of the
+  readme's section (above `= EARLIER VERSIONS =`) and put them at the top of
+  `changelog.txt`, unchanged and in the same order. Check that nothing was
+  lost: the old section equals the new section plus the moved blocks.

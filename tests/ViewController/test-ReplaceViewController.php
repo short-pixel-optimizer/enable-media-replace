@@ -379,6 +379,32 @@ class ReplaceViewControllerTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '<input id="submit" type="submit" class="button button-primary" disabled="disabled" value="Replace" />', $output );
 	}
 
+	/**
+	 * The replace form posts the nonce of core's upload form next to its own:
+	 * one `_wpnonce` field for the action `media-form`, which callbacks of
+	 * other plugins on `wp_handle_upload_prefilter` verify (an SVG sanitizer
+	 * does). The form URL carries no `_wpnonce` that would compete with it.
+	 */
+	public function test_screen_form_posts_the_media_form_nonce_of_cores_upload_form() {
+		$id = $this->upload();
+
+		list( , $output ) = $this->load( $id );
+
+		$this->assertSame( 1, preg_match_all( '/<input type="hidden" id="_wpnonce" name="_wpnonce" value="([a-f0-9]+)" \/>/', $output, $field ), 'One _wpnonce field.' );
+		$this->assertSame( 1, substr_count( $output, 'name="_wpnonce"' ), 'And no other input of that name.' );
+		$this->assertSame( 1, wp_verify_nonce( $field[1][0], 'media-form' ) );
+		$this->assertFalse( wp_verify_nonce( $field[1][0], 'media_replace_upload' ), 'It is not the form\'s own nonce.' );
+
+		$form = strpos( $output, '<form enctype="multipart/form-data" method="POST"' );
+		$this->assertNotFalse( $form, 'Precondition: the replace form is rendered.' );
+		$this->assertGreaterThan( $form, strpos( $output, 'name="_wpnonce"' ), 'The field is inside the form.' );
+		$this->assertLessThan( strpos( $output, '</form>', $form ), strpos( $output, 'name="_wpnonce"' ) );
+
+		parse_str( (string) wp_parse_url( emr()->uiHelper()->getFormUrl( $id ), PHP_URL_QUERY ), $query );
+		$this->assertSame( 'media_replace_upload', $query['action'], 'Precondition: the URL the form posts to.' );
+		$this->assertArrayNotHasKey( '_wpnonce', $query, 'The posted field is the only _wpnonce of the request.' );
+	}
+
 	public function test_screen_has_both_replace_type_radios_with_the_setting_checked() {
 		$id = $this->upload();
 
@@ -548,5 +574,14 @@ class ReplaceViewControllerTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '<div class="wrap emr_upload_form">', $output );
 		$this->assertStringNotContainsString( 'upsell-wrapper', $output );
 		$this->assertStringNotContainsString( 'upsell-nonce', $output );
+	}
+
+	public function test_the_header_bar_has_one_rate_us_button_after_the_title() {
+		$id = $this->upload();
+
+		list( , $output ) = $this->load( $id );
+
+		$this->assertMatchesRegularExpression( '~<header class="emr-page-header">\s*<h1>Enable Media Replace - Replace media</h1>\s*<a class="emr-rate-us" href="https://wordpress\.org/support/plugin/enable-media-replace/reviews/\?filter=5#new-post" target="_blank"~', $output );
+		$this->assertSame( 1, substr_count( $output, 'class="emr-rate-us"' ) );
 	}
 }

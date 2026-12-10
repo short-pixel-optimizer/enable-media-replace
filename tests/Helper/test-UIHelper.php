@@ -636,7 +636,7 @@ class UIHelperTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( "<span class='upload-title'>Current</span>", $html );
 		$this->assertStringContainsString( "<div class='image_size'>2 KB</div>", $html );
 		$this->assertStringContainsString( "width='150' height='150'", $html, 'The 50x50 image is raised to 150.' );
-		$this->assertStringContainsString( 'width:150px; height:150px', $html );
+		$this->assertStringNotContainsString( 'style=', $html, 'The pane and the image carry no inline style.' );
 		$this->assertSame( 50, $this->prop( $helper, 'preview_width' ), 'The stored preview size is the unscaled one.' );
 		$this->assertSame( 50, $this->prop( $helper, 'preview_height' ) );
 	}
@@ -648,7 +648,7 @@ class UIHelperTest extends WP_UnitTestCase {
 		$html = $helper->getPreviewImage( $id, $this->file_of( $id ) );
 
 		$this->assertStringContainsString( "width='1024' height='768'", $html );
-		$this->assertStringContainsString( 'width:1024px; height:768px', $html );
+		$this->assertStringNotContainsString( 'style=', $html );
 		$this->assertSame( 1024.0, $this->prop( $helper, 'preview_width' ) );
 		$this->assertSame( 768.0, $this->prop( $helper, 'preview_height' ) );
 	}
@@ -703,7 +703,7 @@ class UIHelperTest extends WP_UnitTestCase {
 
 		$html = UIHelper::getInstance()->getPreviewImage( -1, $file );
 
-		$this->assertMatchesRegularExpression( "/<div class='image_placeholder not_image\s*'\s+style=/", $html );
+		$this->assertMatchesRegularExpression( "/<div class='image_placeholder not_image\s*'\s*>/", $html );
 		$this->assertStringContainsString( "<div class='dashicons '>", $html );
 		$this->assertStringNotContainsString( '<img', $html );
 		$this->assertStringNotContainsString( 'data-filetype', $html );
@@ -734,7 +734,7 @@ class UIHelperTest extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'is_document', $html );
 		$this->assertStringContainsString( 'data-filetype="application/pdf"', $html );
-		$this->assertStringContainsString( 'width:300px; height:300px', $html );
+		$this->assertStringNotContainsString( 'style=', $html );
 		$this->assertStringContainsString( 'dashicons-media-document', $html );
 	}
 
@@ -747,7 +747,7 @@ class UIHelperTest extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'not_image', $html );
 		$this->assertStringContainsString( "<div class='dashicons dashicons-no'>", $html );
-		$this->assertStringContainsString( 'width:300px; height:150px', $html );
+		$this->assertStringNotContainsString( 'style=', $html, 'The stored preview size is not printed on the pane.' );
 	}
 
 	public function test_get_preview_file_shows_name_mime_and_size() {
@@ -762,7 +762,7 @@ class UIHelperTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'data-filetype="image/jpeg"', $html );
 		$this->assertStringContainsString( "<span class='textlayer'>" . $file->getFileName() . '</span>', $html );
 		$this->assertStringContainsString( "<div class='image_size'>2 KB</div>", $html );
-		$this->assertStringContainsString( 'width:300px; height:300px', $html );
+		$this->assertStringNotContainsString( 'style=', $html );
 	}
 
 	public function test_get_preview_file_falls_back_to_the_post_mime_type() {
@@ -801,7 +801,7 @@ class UIHelperTest extends WP_UnitTestCase {
 		$html = UIHelper::getInstance()->getPlaceHolder( array() );
 
 		$this->assertIsString( $html );
-		$this->assertMatchesRegularExpression( "/^<div class='image_placeholder is_image\s*'\s+style='width:150px; height:150px'>/", $html );
+		$this->assertMatchesRegularExpression( "/^<div class='image_placeholder is_image\s*'\s*>/", $html );
 		$this->assertStringContainsString( "<span class='upload-title'>Current</span>", $html );
 		$this->assertStringContainsString( "<div class='dashicons dashicons-media-document'>", $html );
 		$this->assertStringContainsString( "<div class='image_size'></div>", $html );
@@ -811,11 +811,15 @@ class UIHelperTest extends WP_UnitTestCase {
 		$this->assertStringEndsWith( '</div>', $html );
 	}
 
-	public function test_placeholder_enforces_a_minimum_of_150_pixels() {
+	public function test_placeholder_prints_no_inline_size_whatever_width_and_height_are_passed() {
 		$helper = UIHelper::getInstance();
 
-		$this->assertStringContainsString( 'width:150px; height:150px', $helper->getPlaceHolder( array( 'width' => 10, 'height' => 149 ) ) );
-		$this->assertStringContainsString( 'width:400px; height:151px', $helper->getPlaceHolder( array( 'width' => 400, 'height' => 151 ) ) );
+		foreach ( array( array(), array( 'width' => 10, 'height' => 149 ), array( 'width' => 400, 'height' => 151 ) ) as $args ) {
+			$html = $helper->getPlaceHolder( $args );
+			$this->assertMatchesRegularExpression( "/^<div class='image_placeholder is_image\s*'\s*>/", $html );
+			$this->assertStringNotContainsString( 'style=', $html );
+			$this->assertStringNotContainsString( 'px', $html, 'The stylesheets size the pane.' );
+		}
 	}
 
 	public function test_placeholder_classes_follow_the_flags() {
@@ -906,55 +910,92 @@ class UIHelperTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * UIHelper::getPlaceHolder() prints `mime_type` into the data-filetype
-	 * attribute without esc_attr(). A value containing a double quote ends the
-	 * attribute and injects markup. The correct behaviour is
-	 * esc_attr( $args['mime_type'] ).
-	 *
-	 * How to recognise the fix: the quote comes out as &quot; and the
-	 * assertStringContainsString on the raw attribute fails.
+	 * The MIME type is printed into the data-filetype attribute through
+	 * esc_attr(): a double quote in the value does not end the attribute.
+	 * A regular type comes out as it is, for js/emr_admin.js to compare.
 	 */
-	public function test_placeholder_prints_the_mime_type_unescaped_pinned_for_deferred_fix() {
-		$html = UIHelper::getInstance()->getPlaceHolder( array( 'mime_type' => 'image/x" data-emr-injected="1' ) );
+	public function test_placeholder_escapes_the_mime_type() {
+		$helper = UIHelper::getInstance();
 
-		$this->assertStringContainsString( 'data-filetype="image/x" data-emr-injected="1"', $html );
-		$this->assertStringNotContainsString( '&quot;', $html );
+		$html = $helper->getPlaceHolder( array( 'mime_type' => 'image/x" data-emr-injected="1' ) );
+
+		$this->assertStringContainsString( 'data-filetype="image/x&quot; data-emr-injected=&quot;1"', $html );
+		$this->assertStringNotContainsString( 'data-emr-injected="1"', $html );
+		$this->assertStringContainsString( 'data-filetype="image/svg+xml"', $helper->getPlaceHolder( array( 'mime_type' => 'image/svg+xml' ) ) );
 	}
 
 	/**
-	 * UIHelper::getPlaceHolder() prints `layer` (a file name when it comes
-	 * from getPreviewFile()) without esc_html(). A file name with markup ends
-	 * up as markup in the admin screen. The correct behaviour is
-	 * esc_html( $args['layer'] ).
-	 *
-	 * How to recognise the fix: the layer comes out as &lt;b&gt; and the
-	 * assertStringContainsString on the raw tag fails.
+	 * The layer (a file name when it comes from getPreviewFile()) is printed
+	 * through esc_html(): a file name with markup stays text.
 	 */
-	public function test_placeholder_prints_the_layer_unescaped_pinned_for_deferred_fix() {
+	public function test_placeholder_escapes_the_layer() {
 		$helper = UIHelper::getInstance();
 		$this->set_prop( $helper, 'full_width', 640 );
 		$this->set_prop( $helper, 'full_height', 480 );
 
 		$html = $helper->getPlaceHolder( array( 'layer' => '<b class="emr-injected">x"y.pdf</b>' ) );
 
-		$this->assertStringContainsString( "<span class='textlayer'><b class=\"emr-injected\">x\"y.pdf</b></span>", $html );
-		$this->assertStringNotContainsString( '&lt;', $html );
+		$this->assertStringContainsString( "<span class='textlayer'>&lt;b class=&quot;emr-injected&quot;&gt;x&quot;y.pdf&lt;/b&gt;</span>", $html );
+		$this->assertStringNotContainsString( '<b class="emr-injected">', $html );
 	}
 
 	/**
-	 * UIHelper::getPlaceHolder() prints `icon` into a single-quoted class
-	 * attribute without esc_attr(). A value containing a single quote ends the
-	 * attribute and injects markup. The correct behaviour is
-	 * esc_attr( $icon ).
-	 *
-	 * How to recognise the fix: the quote comes out as &#039; and the
-	 * assertStringContainsString on the raw attribute fails.
+	 * A document pane has the text layer without image dimensions: the file
+	 * name for an attachment, escaped; nothing for an image pane.
 	 */
-	public function test_placeholder_prints_the_icon_unescaped_pinned_for_deferred_fix() {
+	public function test_placeholder_of_a_document_has_the_layer_without_full_sizes() {
+		$helper = UIHelper::getInstance();
+		$this->set_prop( $helper, 'full_width', 0 );
+		$this->set_prop( $helper, 'full_height', 0 );
+
+		$document = $helper->getPlaceHolder( array( 'is_image' => false, 'is_document' => true, 'layer' => 'plan <2027>.xlsx' ) );
+		$image    = $helper->getPlaceHolder( array( 'layer' => 'plan.xlsx' ) );
+
+		$this->assertStringContainsString( "<span class='textlayer'>plan &lt;2027&gt;.xlsx</span>", $document );
+		$this->assertStringNotContainsString( 'textlayer', $image );
+	}
+
+	/**
+	 * The document panes of the replace screen for a file that is not an
+	 * image: "Current" names the file and gives its size, "New" has an empty
+	 * layer for the script to fill and no size, since no file is chosen yet.
+	 */
+	public function test_get_preview_file_of_a_document_names_it_and_the_upload_zone_starts_empty() {
+		$path = get_temp_dir() . 'emr-sheet.xlsx';
+		file_put_contents( $path, str_repeat( 'x', 2048 ) );
+		$this->temp_files[] = $path;
+		$id   = self::factory()->attachment->create_object(
+			array(
+				'file'           => $path,
+				'post_mime_type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+			)
+		);
+		$file   = emr()->filesystem()->getFile( $path );
+		$helper = UIHelper::getInstance();
+		$helper->setSourceSizes( $id );
+
+		$current = $helper->getPreviewFile( $id, $file );
+		$upload  = $helper->getPreviewFile( -1, $file, array( 'is_upload' => true ) );
+
+		$this->assertStringContainsString( 'not_image is_document', $current );
+		$this->assertStringContainsString( "<span class='textlayer'>emr-sheet.xlsx</span>", $current );
+		$this->assertStringContainsString( "<div class='image_size'>2 KB</div>", $current );
+		$this->assertStringContainsString( 'not_image is_document upload-file-action', $upload );
+		$this->assertStringContainsString( "<span class='textlayer'></span>", $upload );
+		$this->assertStringContainsString( "<div class='image_size'></div>", $upload, 'Not the size of the current file.' );
+		$this->assertStringNotContainsString( 'emr-sheet.xlsx', $upload );
+	}
+
+	/**
+	 * The icon class is printed into the single-quoted class attribute
+	 * through esc_attr(): a single quote in the value does not end the
+	 * attribute.
+	 */
+	public function test_placeholder_escapes_the_icon() {
 		$html = UIHelper::getInstance()->getPlaceHolder( array( 'icon' => "dashicons-no' data-emr-injected='1" ) );
 
-		$this->assertStringContainsString( "<div class='dashicons dashicons-no' data-emr-injected='1'>", $html );
-		$this->assertStringNotContainsString( '&#039;', $html );
+		$this->assertStringContainsString( "<div class='dashicons dashicons-no&#039; data-emr-injected=&#039;1'>", $html );
+		$this->assertStringNotContainsString( "data-emr-injected='1'", $html );
 	}
 
 	/* ------------------------------------------------------------------
@@ -1229,6 +1270,36 @@ class UIHelperTest extends WP_UnitTestCase {
 		$this->assertSame( 'EMR002', $stored[0]->getID() );
 	}
 
+	/**
+	 * With Bulk Enhance switched off (`emr/feature/bulk`) there is no page to
+	 * announce: nothing is queued, and an announcement stored earlier is
+	 * removed.
+	 */
+	public function test_feature_notice_queues_nothing_and_removes_a_stored_one_when_bulk_is_switched_off() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$helper = UIHelper::getInstance();
+
+		add_filter( 'emr/feature/bulk', '__return_false' );
+		$helper->featureNotice();
+		$queued_while_off = NoticeController::getInstance()->getNoticeByID( UIHelper::NOTICE_BULK_ENHANCE );
+		remove_filter( 'emr/feature/bulk', '__return_false' );
+
+		$helper->featureNotice();
+		$queued_while_on = NoticeController::getInstance()->getNoticeByID( UIHelper::NOTICE_BULK_ENHANCE );
+		$stored_while_on = get_option( 'EnableMediaReplace-notices' );
+
+		add_filter( 'emr/feature/bulk', '__return_false' );
+		$helper->featureNotice();
+		$after = NoticeController::getInstance()->getNoticeByID( UIHelper::NOTICE_BULK_ENHANCE );
+		remove_filter( 'emr/feature/bulk', '__return_false' );
+
+		$this->assertFalse( $queued_while_off );
+		$this->assertIsObject( $queued_while_on, 'Control: queued without the filter.' );
+		$this->assertCount( 1, $stored_while_on );
+		$this->assertFalse( $after, 'The announcement is removed.' );
+		$this->assertSame( 0, NoticeController::getInstance()->countNotices() );
+	}
+
 	public function test_feature_notice_is_idempotent() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$helper = UIHelper::getInstance();
@@ -1305,5 +1376,38 @@ class UIHelperTest extends WP_UnitTestCase {
 		foreach ( $saved as $name => $value ) {
 			update_option( $name, $value );
 		}
+	}
+
+	/*
+	 * The review button, area and line.
+	 */
+
+	public function test_rate_us_button_opens_the_five_star_review_form_in_a_new_tab() {
+		$html = UIHelper::getInstance()->getRateUsButton();
+
+		$this->assertSame( 'https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post', UIHelper::REVIEW_URL );
+		$this->assertStringStartsWith( '<a class="emr-rate-us" href="https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post" target="_blank" rel="noopener noreferrer">', $html );
+		$this->assertStringContainsString( '<span class="emr-stars" aria-hidden="true">&#11088;&#11088;&#11088;&#11088;&#11088;</span>', $html );
+		$this->assertSame( 5, substr_count( $html, '&#11088;' ), 'Five stars, not one as in SPIO.' );
+		$this->assertStringEndsWith( '<span class="emr-rate-us-label">Rate Us!</span></a>', $html );
+	}
+
+	public function test_review_area_has_a_text_and_a_button_to_the_review_form() {
+		$html = UIHelper::getInstance()->getReviewArea();
+
+		$this->assertStringStartsWith( '<div class="emr-bulk-review"><p class="emr-bulk-review-text">Happy with Enable Media Replace? Your review helps other people find the plugin.</p>', $html );
+		$this->assertStringContainsString( '<a class="button emr-bulk-review-button" href="https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post" target="_blank" rel="noopener noreferrer">', $html );
+		$this->assertSame( 5, substr_count( $html, '&#11088;' ) );
+		$this->assertStringEndsWith( '<span>Rate Enable Media Replace</span></a></div>', $html );
+		$this->assertSame( 1, substr_count( $html, '<a ' ) );
+	}
+
+	public function test_review_line_links_to_the_review_form_and_names_the_stars_for_screen_readers() {
+		$html = UIHelper::getInstance()->getReviewLine();
+
+		$this->assertStringStartsWith( '<p class="emr-success-review">Happy with Enable Media Replace? <a class="emr-review-link" href="https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post" target="_blank" rel="noopener noreferrer">Leave us a ', $html );
+		$this->assertSame( 5, substr_count( $html, '&#11088;' ) );
+		$this->assertStringContainsString( '</span><span class="screen-reader-text">five-star</span> review</a>, it helps us a lot!</p>', $html );
+		$this->assertSame( 1, substr_count( $html, '<a ' ) );
 	}
 }

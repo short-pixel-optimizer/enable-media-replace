@@ -1,7 +1,9 @@
 .emr-page-header {
   background: #fff;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 0 16px;
   margin-block: -10px 10px;
   margin-inline: -22px -20px;
   padding: 8px 24px;
@@ -13,6 +15,38 @@
   font-size: 23px;
   font-weight: 600;
   line-height: 50px;
+}
+
+.emr-rate-us {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 4px;
+  margin-inline-start: auto;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #1ABDCA;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.1s ease-in-out;
+}
+.emr-rate-us:hover, .emr-rate-us:focus {
+  background: rgb(19.742002064%, 84.5046439628%, 89.6697626419%);
+  color: #fff;
+}
+.emr-rate-us:focus {
+  box-shadow: none;
+  outline: 2px solid #116C7E;
+  outline-offset: 2px;
+}
+
+.emr-stars {
+  font-size: 13px;
+  letter-spacing: 1px;
+  white-space: nowrap;
 }
 
 @media (max-width: 782px) {
@@ -134,6 +168,37 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.emr-sp-account .emr-sp-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  background: #F4FBFC;
+  border: 1px solid #92D5E3;
+  border-radius: 10px;
+}
+.emr-sp-account .emr-sp-suggestion .emr-sp-suggestion-icon {
+  flex: 0 0 auto;
+}
+.emr-sp-account .emr-sp-suggestion .emr-sp-suggestion-text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.emr-sp-account .emr-sp-suggestion .emr-sp-suggestion-text strong {
+  font-size: 14px;
+}
+.emr-sp-account .emr-sp-suggestion .emr-sp-suggestion-text p {
+  margin: 4px 0 0;
+}
+.emr-sp-account .emr-sp-suggestion .button {
+  flex: 0 0 auto;
+}
+.emr-sp-account .emr-sp-account-spio {
+  color: #116C7E;
+  font-weight: 600;
 }
 .emr-sp-account .emr-sp-status-dot {
   width: 9px;
@@ -1096,6 +1161,20 @@
 .emr-bulk-wrapper > .shortpixel-bf {
   max-width: 1200px;
   margin: 20px auto 0;
+}
+
+.emr-bulk-review {
+  margin-top: 32px;
+  text-align: center;
+}
+.emr-bulk-review .emr-bulk-review-text {
+  margin: 0 0 10px;
+  color: #50575e;
+}
+.emr-bulk-review .emr-bulk-review-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /*# sourceMappingURL=bulk.css.map */

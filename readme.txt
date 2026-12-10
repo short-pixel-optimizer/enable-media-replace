@@ -3,9 +3,9 @@ Contributors: ShortPixel
 Donate link: https://www.paypal.me/resizeImage
 Tags: replace image, replace media, remove background, upscale image, change media
 Requires at least: 5.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 5.0.0
+Stable tag: 5.0.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -176,6 +176,10 @@ To switch off the image upscale feature:
 
 ```add_filter( 'emr/feature/upscale', '__return_false' );```
 
+To hide Bulk Enhance (the Media > Bulk Enhance page, the "Any Bulk Enhance state" filter of the Media Library and the Bulk Enhance announcement):
+
+```add_filter( 'emr/feature/bulk', '__return_false' );```
+
 To switch off the remote notification system:
 
 ```add_filter( 'emr/feature/remote_notice', '__return_false' );```
@@ -216,6 +220,42 @@ To change the default width below which the bulk upscales images (in pixels):
 8. The Media Library filtered on the images a bulk upscaled.
 
 == Changelog ==
+
+= 5.0.1 =
+
+🔧 The Polish & Hardening Update
+
+Release Date: December 10, 2026
+
+✨ New Features
+
+* Hide Bulk Enhance: The new `emr/feature/bulk` filter hides the Bulk Enhance page, its filter in the Media Library and its announcement.
+* Buttons Under the Previews: The Preview, Replace and Cancel buttons are repeated right under the previews of the remove background and upscale screens, so you can reach them without scrolling.
+* ShortPixel Image Optimizer Key: If ShortPixel Image Optimizer is active with an API key on an Unlimited plan, the remove background, upscale and Bulk Enhance screens now offer to use that key with one click.
+
+⚙️ Improvements
+
+* Replacing Documents: When you replace a file that is not an image (Excel, Word, PowerPoint, PDF, ZIP and others), the replace screen now shows the name of the current file and the name and size of the file you chose, so it is clear that a file was selected.
+* Safer File Swap: The new file is now copied in place before the old files are removed. If the copy fails (for example in a folder that is not writable), the current file stays where it was and the error screen shows the reason.
+* Messages from Other Plugins: When another plugin refuses the uploaded file, its own message is now shown on the error screen.
+* Rate Us: A "Rate Us!" button was added to the header of the plugin's screens, with a review link on the success screen and on the Bulk Enhance page.
+* Cleaner Screens: The plugin's screens no longer use inline styles.
+* WordPress 7.2: Tested with WordPress 7.2.
+
+🔒 Security
+
+* Serialized Data: When updating links in the database after a replacement, a stored value that contains an escaped serialized string is now left exactly as it was, and the file names, file types and icons shown in the previews are escaped. Safely disclosed through the Patchstack team.
+* Multisite Folders: On the main site of a multisite network, the check that keeps a replaced file out of the folders of the other sites now works whatever the letter case of the path and also through symbolic links. Safely disclosed through the WPScan team.
+
+🛠️ Fixes
+
+* Restricted Servers: "Replace the file, use the new file name, and update all links" works again on servers with `open_basedir` restrictions where the uploads folder is a symbolic link.
+* Upload Checks of Other Plugins: Plugins that verify the WordPress upload form no longer reject a file sent from the replace screen.
+* Multisite Folder Names: On the main site of a multisite network, a folder whose name only begins with "sites" is no longer refused as a new location.
+* Replace Button: The Replace button no longer stays disabled when the notice of another plugin shows its own button above the replace form.
+* Small Images: A chosen image or a background removal result that is smaller than the preview area is now shown at its own size, centered, and no longer enlarged.
+
+Update now for safer replacements and a smoother experience! 🚀
 
 = 5.0.0 =
 
@@ -679,110 +719,5 @@ Release date: 18th June 2019
 * Updated for WordPress 4.0
 * Now inheriting permissions of the replaced files,  [Thank you Fiwad](https://github.com/fiwad)
 
-= 2.9.7RC1 =
-* Moved localization files into their own directory. [Thank you Michael](https://github.com/michael-cannon)
-* Moved screenshots into their own directory. [Thank you Michael](https://github.com/michael-cannon)
-
-= 2.9.6 =
-* Added fix by Grant K Norwood to address a possible security problem in SQL statements. Thanks Grant!
-* Created GitHub repo for this plugin, please feel free to contribute at github.com/mansj/enable-media-replace
-
-= 2.9.5 =
-* Bug fix for the short code displaying the modification date of a file
-* Updated all database queries in preparation for WP 3.9
-
-= 2.9.4 =
-* Bug fix for timezone changes in WordPress
-* Minor UI change to inform the user about what actually happens when replacing an image and using a new file name
-
-= 2.9.3 =
-* Added call to update_attached_file() which should purge changed files for various CDN and cache plugs. Thanks Dylan Barlett for the suggestion! (http://wordpress.org/support/topic/compatibility-with-w3-total-cache)
-* Suppressed possible error in new hook added in 2.9.2
-
-= 2.9.2 =
-* Small bug fix
-* Added hook for developers to enable purging possible CDN when updating files - thanks rubious for the suggestion!
-
-= 2.9.1 =
-* Added Brazilian Portuguese translation, thanks Roger Nobrega!
-* Added filter hook for file name creation, thanks to Jonas Lundman for the code!
-* Added modification date to the edit attachment screen, thanks to Jonas Lundman for the code!
-* Enhanced the deletion method for old file/image thumbnails to never give unnecessary error messages and more accurately delete orphaned thumbs
-
-= 2.9 =
-* Added Portuguese translation, thanks Bruno Miguel Bras Silva!
-* New edit link from media library
-* After uploading, the plugin now takes you back to edit screen instead of library
-
-= 2.8.2 =
-* Made another change to the discovery of media context which will hopefully fix a bug in certain cases. Thanks to "Joolee" at the WordPress.org forums!
-* Added a new, supposedly better Russian translation from "Vlad".
-
-= 2.8.1 =
-* Fixed a small bug which could create error messages on some systems when deleting old image files.
-
-= 2.8 =
-* New and safer method for deleting thumbnails when a new image file is uploaded.
-* New translations for simplified Chinese (thanks Tunghsiao Liu) and Italian (grazie Marco Chiesi)
-* Added method for detecting upload screen to ensure backward compatibility with versions pre 3.5
-
-= 2.7 =
-* A couple of changes made to ensure compatibility with WordPress 3.5. Thanks to Elizabeth Powell for the fixes!
-
-= 2.6 =
-* New and improved validation of uploaded files, now using WP's own functions for checking file type and extension. Thanks again to my old friend Ulf "Årsta" Härnhammar for keeping us all on our toes! :) This should also hopefully fix the problems people have been having with their installations claiming that perfectly good PDF files are not allowed file types.
-
-= 2.5.2 =
-* The "more reliable way" of determining MIME types turned out to be less reliable. Go figure. There seems to be no perfect way of performing a reliable check for MIME-types on an uploaded file that is also truly portable. I have now made checks for the availability of mime_content_type() before using it, using the old method as a fall-back. It is far from beautiful, so if anybody has a better way of doing it, please contact me!
-
-= 2.5.1 =
-* Bug fix - there is now a more reliable way of determining file type on your upload so you can upload PDF files without seeing that pesky "File type does not meet security guidelines" message.
-* New translation to Danish - thanks to Michael Bering Petersen!
-
-= 2.5 =
-* Tested with WordPress 3.2.1
-* New translation to German - thanks to Martin Lettner!
-* New translation to French - thanks to François Collette!
-
-= 2.4.1 =
-* Bug fix for WordPress 3.1 RC. Now properly tested and should be working with 3.1 whenever it finally comes out. :)
-
-= 2.4 =
-* Bug fixes, security fixes. Thanks to my old pal Ulf "&Aring;rsta" H&auml;rnhammar for pointing them out!
-* New method for uploading avoids going around WP, for greater security.
-
-= 2.3 =
-* Lots of code trimmed and enhanced, thanks to Ben ter Stal! Now working properly with Windows systems, better security, optimized loading, and much more.
-* Added Dutch translation by Ben ter Stal.
-
-= 2.2 =
-* Bug fix, fixed typo in popup.php, thanks to Bill Dennen and others for pointing this out!
-
-= 2.1 =
-* New shortcode - display file modification date on your site (see description for more info)
-* A couple of bug fixes for final release of 3.0 - Thanks to Jim Isaacs for pointing them out!
-
-= 2.0.1 =
-* Added support for SSL admin
-
-= 2.0 =
-* Replaced popup with inline navigation when replacing media
-* Added instructions in admin link under Media
-
-= 1.4.1 =
-* Tested with WordPress 3.0 beta 2
-
-= 1.4 =
-* Removed short tags for better compatibility.
-
-= 1.3 =
-* Added support for wp_config setting "FORCE_SSL_ADMIN"
-
-= 1.2 =
-* Added Russian translation, thanks to Fat Cower.
-
-= 1.1 =
-* Minor bugfix, now working with IE8 too!
-
-= 1.0 =
-* First stable version of plugin.
+= EARLIER VERSIONS =
+* please refer to the <a href="https://github.com/short-pixel-optimizer/enable-media-replace/blob/master/changelog.txt" target="_blank">changelog.txt</a> file inside the plugin archive.

@@ -783,3 +783,21 @@
 	max-width: 1200px;
 	margin: 20px auto 0;
 }
+
+// The review area at the end of the dashboard and finished panels
+// (UIHelper::getReviewArea()), after SPIO's "Rate ShortPixel" button.
+.emr-bulk-review {
+	margin-top: 32px;
+	text-align: center;
+
+	.emr-bulk-review-text {
+		margin: 0 0 10px;
+		color: $emr-text-muted;
+	}
+
+	.emr-bulk-review-button {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+}

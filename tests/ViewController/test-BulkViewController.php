@@ -14,6 +14,7 @@
 
 require_once dirname( __DIR__ ) . '/Controller/Bulk/BulkTestHelpers.php';
 require_once dirname( __DIR__ ) . '/Integration/Helpers/MockEmrApi.php';
+require_once dirname( __DIR__ ) . '/SpioTestDoubles.php';
 
 use EnableMediaReplace\ApiKeyManager;
 use EnableMediaReplace\Controller\Bulk\BackupController;
@@ -118,6 +119,52 @@ class BulkViewControllerTest extends WP_UnitTestCase {
 		ob_start();
 		BulkViewController::getInstance()->load();
 		return ob_get_clean();
+	}
+
+	/**
+	 * The `emr/feature/bulk` filter (default true) takes the Bulk Enhance
+	 * page out of the Media menu; the hidden replace page stays registered.
+	 */
+	public function test_the_feature_filter_keeps_the_bulk_page_out_of_the_menu() {
+		global $submenu;
+		$saved = $submenu;
+		$slugs = function () {
+			$GLOBALS['submenu'] = array();
+			emr()->menu();
+			$entries = isset( $GLOBALS['submenu']['upload.php'] ) ? $GLOBALS['submenu']['upload.php'] : array();
+			return array_values( wp_list_pluck( $entries, 2 ) );
+		};
+
+		$this->assertTrue( emr()->isBulkEnabled(), 'The default.' );
+		$with = $slugs();
+		add_filter( 'emr/feature/bulk', '__return_false' );
+		$enabled = emr()->isBulkEnabled();
+		$without = $slugs();
+		remove_filter( 'emr/feature/bulk', '__return_false' );
+		$submenu = $saved;
+
+		$this->assertFalse( $enabled );
+		$this->assertSame( array( 'enable-media-replace/enable-media-replace.php', EnableMediaReplacePlugin::BULK_PAGE_SLUG ), $with, 'Control: both pages without the filter.' );
+		$this->assertSame( array( 'enable-media-replace/enable-media-replace.php' ), $without );
+	}
+
+	/** Any falsy answer of the filter counts as off, any truthy one as on: the result is a bool. */
+	public function test_the_feature_filter_answer_is_cast_to_a_bool() {
+		$zero = function () {
+			return 0;
+		};
+		$one  = function () {
+			return '1';
+		};
+		add_filter( 'emr/feature/bulk', $zero );
+		$off = emr()->isBulkEnabled();
+		remove_filter( 'emr/feature/bulk', $zero );
+		add_filter( 'emr/feature/bulk', $one );
+		$on = emr()->isBulkEnabled();
+		remove_filter( 'emr/feature/bulk', $one );
+
+		$this->assertFalse( $off );
+		$this->assertTrue( $on );
 	}
 
 	public function test_menu_registers_a_visible_bulk_page_under_media_for_administrators() {
@@ -385,9 +432,16 @@ class BulkViewControllerTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'The Free plan includes 10 background removals and image upscales.', $html );
 		$this->assertStringContainsString( 'placeholder="Paste your API key"', $html );
 		$this->assertStringContainsString( 'utm_source=', BulkViewController::SIGNUP_URL );
-		// esc_url() writes & as &#038;, wp_kses() (the warning) normalises it to &amp;.
-		$signup = '/href="' . str_replace( '&', '&(?:#038|amp);', preg_quote( BulkViewController::SIGNUP_URL, '/' ) ) . '"/';
-		$this->assertSame( 2, preg_match_all( $signup, $html ), 'The warning and the account row link to the sign-up page with UTM parameters.' );
+		// How the & of the URL is written (&#038;, &amp;, &#38;) is up to esc_url() and wp_kses(), and
+		// differs between WordPress versions: the links are compared decoded, as a browser reads them.
+		preg_match_all( '/href="([^"]*)"/', $html, $hrefs );
+		$signup = array();
+		foreach ( $hrefs[1] as $href ) {
+			if ( BulkViewController::SIGNUP_URL === html_entity_decode( $href, ENT_QUOTES, 'UTF-8' ) ) {
+				$signup[] = $href;
+			}
+		}
+		$this->assertCount( 2, $signup, 'The warning and the account row link to the sign-up page with UTM parameters.' );
 		$this->assertStringContainsString( 'Bulk Enhance needs a ShortPixel API key on an Unlimited plan.', $html );
 	}
 
@@ -478,5 +532,100 @@ class BulkViewControllerTest extends WP_UnitTestCase {
 		} catch ( RuntimeException $e ) {
 			$this->assertSame( BulkViewController::ERROR_UPLOAD_PERMISSION, $controller->code );
 		}
+	}
+
+	public function test_the_header_has_one_rate_us_button_after_the_title() {
+		$html = $this->render();
+
+		$this->assertMatchesRegularExpression( '~<header class="emr-page-header">\s*<h1>Enable Media Replace - Bulk Enhance</h1>\s*<a class="emr-rate-us" href="https://wordpress\.org/support/plugin/enable-media-replace/reviews/\?filter=5#new-post" target="_blank"~', $html );
+		$this->assertSame( 1, substr_count( $html, 'class="emr-rate-us"' ) );
+	}
+
+	public function test_the_review_area_closes_the_dashboard_and_the_finished_panel_only() {
+		$html = $this->render();
+
+		$this->assertSame( 2, substr_count( $html, '<div class="emr-bulk-review">' ) );
+		$with_area = array();
+		foreach ( explode( '<section ', $html ) as $section ) {
+			if ( 1 !== preg_match( '~^class="[^"]*" data-panel="([a-z]+)"~', $section, $panel ) ) {
+				continue;
+			}
+			if ( 1 === preg_match( '~<div class="emr-bulk-review">.*</a></div>\s*</section>~s', $section ) ) {
+				$with_area[] = $panel[1];
+			}
+		}
+		$this->assertSame( array( 'dashboard', 'finished' ), $with_area, 'The last element of exactly these two panels.' );
+	}
+
+	/*
+	 * The suggestion to use ShortPixel Image Optimizer's API key.
+	 */
+
+	/**
+	 * Runs $callback with ShortPixel Image Optimizer active and holding $key
+	 * (EMR_TestSpio, see tests/SpioTestDoubles.php), on a fresh
+	 * ApiKeyManager; both are put back afterwards.
+	 *
+	 * @param string   $key       The key ShortPixel Image Optimizer holds.
+	 * @param callable $callback  The test body.
+	 * @param bool     $unlimited Whether its quota says the key is on an Unlimited plan.
+	 * @return mixed What $callback returns.
+	 */
+	private function withSpioKey( $key, $callback, $unlimited = true ) {
+		return EMR_TestSpio::with( $key, $callback, $unlimited );
+	}
+
+	public function test_without_a_key_the_account_row_suggests_the_unlimited_key_of_shortpixel_image_optimizer() {
+		delete_option( 'emr_shortpixel_api_key' );
+
+		$html = $this->withSpioKey(
+			'spioEFGHIJKLMNOPwxyz',
+			function () {
+				return $this->render();
+			}
+		);
+
+		$this->assertMatchesRegularExpression( '/<details class="emr-sp-account[^>]* open>/', $html );
+		$this->assertStringContainsString( '<span class="emr-sp-account-plan emr-sp-account-spio">ShortPixel Image Optimizer key available</span>', $html );
+		$this->assertSame( 1, substr_count( $html, 'id="emr-spio-key-suggestion"' ) );
+		$this->assertStringContainsString( '<strong>Use your ShortPixel Image Optimizer API key?</strong>', $html );
+		$this->assertStringContainsString( 'its API key (<code class="emr-sp-suggestion-key">spio************wxyz</code>) is on an Unlimited plan.', $html );
+		$this->assertStringContainsString( '<button type="button" id="emr-use-spio-key" class="button button-primary">Use this key</button>', $html );
+		$this->assertStringNotContainsString( 'spioEFGHIJKLMNOPwxyz', $html, 'The key itself is not in the page.' );
+		$this->assertStringContainsString( 'id="emr-new-api-key"', $html, 'Another key can still be typed.' );
+		$this->assertLessThan( strpos( $html, 'id="emr-new-api-key"' ), strpos( $html, 'id="emr-spio-key-suggestion"' ), 'The suggestion comes before the form.' );
+	}
+
+	public function test_no_suggestion_for_a_key_of_shortpixel_image_optimizer_that_is_not_unlimited() {
+		delete_option( 'emr_shortpixel_api_key' );
+
+		$html = $this->withSpioKey(
+			'spioEFGHIJKLMNOPwxyz',
+			function () {
+				return $this->render();
+			},
+			false
+		);
+
+		$this->assertStringNotContainsString( 'emr-spio-key-suggestion', $html );
+		$this->assertStringNotContainsString( 'emr-use-spio-key', $html );
+		$this->assertStringNotContainsString( 'ShortPixel Image Optimizer key available', $html );
+		$this->assertStringContainsString( 'id="emr-new-api-key"', $html );
+	}
+
+	public function test_no_suggestion_while_a_key_is_stored() {
+		update_option( 'emr_shortpixel_api_key', 'abcdEFGHIJKLMNOPwxyz' );
+
+		$html = $this->withSpioKey(
+			'spioEFGHIJKLMNOPwxyz',
+			function () {
+				return $this->render();
+			}
+		);
+
+		$this->assertStringNotContainsString( 'emr-spio-key-suggestion', $html );
+		$this->assertStringNotContainsString( 'ShortPixel Image Optimizer key available', $html );
+		$this->assertStringContainsString( 'abcd************wxyz', $html, 'The stored key is the one shown.' );
+		$this->assertSame( array(), array_filter( $this->mock->getRequests(), function ( $request ) { return isset( $request['request']['key'] ) && 'spioEFGHIJKLMNOPwxyz' === $request['request']['key']; } ), 'The other key is never sent to the API.' );
 	}
 }

@@ -120,15 +120,17 @@ class ReplaceController
 	const ERROR_TARGET_EXISTS = 20;
 
 	/**
-	 * Error: the computed target is a directory and wp_upload_dir() gives no fallback path.
+	 * Error: the computed target is a directory and wp_upload_dir() gives no fallback path
+	 * (setupTarget()), or run() cannot create or use the target directory
+	 * (DirectoryModel::check() fails, for one outside open_basedir).
 	 *
 	 * @var int
 	 */
 	const ERROR_DESTINATION_FAIL = 21;
 
 	/**
-	 * Error: copying the uploaded file to the target failed and the target does not exist.
-	 * Set inside run(), which still continues and returns true.
+	 * Error: run() could not put the uploaded file in place: the copy into the target
+	 * directory or the rename to the target failed. run() then returns false.
 	 *
 	 * @var int
 	 */
@@ -389,15 +391,19 @@ class ReplaceController
 	 * 1. Fires the `wp_handle_replace` action with `array('post_id' => $post_id)`.
 	 * 2. Creates a Replacer and sets the source URL (getSourceUrl()) and the current
 	 *    attachment metadata as source metadata.
-	 * 3. Checks (and creates when missing) the target directory; a failure is only logged.
+	 * 3. Checks (and creates when missing) the target directory (DirectoryModel::check()). When
+	 *    that fails: ERROR_DESTINATION_FAIL, the temporary upload is removed and run() returns
+	 *    false; nothing else has changed.
 	 * 4. Snapshots the permissions of the source file (-1 when it does not exist).
-	 * 5. removeCurrent(): deletes the current file, its sizes and backups from disk. In
-	 *    MODE_REPLACE the source and target paths are the same, so a failed copy in the next
-	 *    step leaves the attachment without a file.
-	 * 6. Copies the temporary upload to the target. On failure, ERROR_COPY_FAILED is set
-	 *    only when the target does not exist; execution continues either way.
-	 * 7. Deletes the temporary upload (a failure is logged), resets the target status and
-	 *    restores the permission snapshot with chmod() when it is > 0.
+	 * 5. Copies the temporary upload into the target directory under a temporary name
+	 *    (`.emr-replace-<id>.tmp`). When that fails: ERROR_COPY_FAILED, the temporary upload
+	 *    is removed and run() returns false; the current files are untouched.
+	 * 6. removeCurrent(): deletes the current file, its sizes and backups from disk.
+	 * 7. Moves the copy to the target (FileModel::move()). When that fails:
+	 *    ERROR_COPY_FAILED and run() returns false, with the current files already gone.
+	 *    Then deletes the temporary upload (a failure is logged), resets the target status
+	 *    and gives the new file the mode of the old one (FileModel::setPermissions()) when
+	 *    the snapshot is > 0.
 	 * 8. update_attached_file() with the target's raw (not normalized) full path, because
 	 *    update_attached_file does not normalize either.
 	 * 9. Applies the core `wp_handle_upload` filter with context 'sideload'; when the
@@ -424,10 +430,8 @@ class ReplaceController
 	 *     both URLs.
 	 * 18. Fires `enable-media-replace-upload-done` with ($target_url, $source_url, $post_id).
 	 *
-	 * @todo run() returns true even when ERROR_COPY_FAILED or ERROR_UPDATE_POST is set in
-	 *       steps 6 and 14, so callers that only check the return value show the success
-	 *       screen. Suggested fix: return false (or check $this->lastError) after those
-	 *       errors so the view controllers call viewError().
+	 * @todo run() returns true when ERROR_UPDATE_POST is set in step 14, so callers that only
+	 *       check the return value show the success screen. Suggested fix: return false.
 	 *
 	 * @global \wpdb $wpdb Used for the direct guid update.
 	 * @hook action wp_handle_replace
@@ -439,7 +443,8 @@ class ReplaceController
 	 * @uses self::MODE_SEARCHREPLACE
 	 * @uses self::ERROR_COPY_FAILED
 	 * @uses self::ERROR_UPDATE_POST
-	 * @return bool Always true.
+	 * @return bool False when the file could not be put in place (step 3, 5 or 7, see
+	 *              returnLastError()); true otherwise.
 	 */
 	public function run()
 	{
@@ -455,48 +460,54 @@ class ReplaceController
 		$Replacer->Setup()->search()->setUrl($source_url);
 		$Replacer->Setup()->search()->setMetaData($attachment_meta);
 
-		//$Replacer->setSourceMeta(wp_get_attachment_metadata($this->post_id));
-		
-
-				// Set Source / and Source Metadata
-		/*$Replacer = new Replacer();
-		$source_url = $this->getSourceUrl();
-		$Replacer->setSource($source_url);
-		$Replacer->setSourceMeta(wp_get_attachment_metadata($this->post_id));
-*/
 		$targetFileObj = $this->fs()->getFile($this->targetFile);
 		$directoryObj = $targetFileObj->getFileDir();
 
-		$result = $directoryObj->check();
+		$fileObj = $this->fs()->getFile($this->tmpUploadPath);
 
-		if ($result === false) {
-			Log::addError('Directory creation for targetFile failed');
+		// A target directory that cannot be created or used (outside open_basedir, for one)
+		// ends the run here, before anything is copied or removed.
+		if (false === $directoryObj->check()) {
+			Log::addError('Target directory not available, replace aborted', $directoryObj->getPath());
+			$this->lastError = self::ERROR_DESTINATION_FAIL;
+			$fileObj->delete();
+			return false;
 		}
 
 		$permissions = ($this->sourceFile->exists()) ? $this->sourceFile->getPermissions() : -1;
 
-		$this->removeCurrent(); // tries to remove the current files.
+		// Copy the upload next to the target first, under a temporary name. Nothing is removed
+		// until that copy exists, so a failed copy leaves the current file as it is. In
+		// MODE_REPLACE the target is the current file, so copying onto it directly could not
+		// tell a failed copy from the file that was already there.
+		$stagedFile = $this->fs()->getFile(trailingslashit((string) $directoryObj) . uniqid('.emr-replace-') . '.tmp');
 
-		$fileObj = $this->fs()->getFile($this->tmpUploadPath);
-		$copied = $fileObj->copy($targetFileObj);
-
-		if (false === $copied) {
-			if ($targetFileObj->exists()) {
-				Log::addDebug('Copy declared failed, but target available');
-			} else {
-				$this->lastError = self::ERROR_COPY_FAILED;
-			}
+		if (false === $fileObj->copy($stagedFile)) {
+			Log::addError('Copy to the target directory failed, replace aborted', array($this->tmpUploadPath, $stagedFile->getFullPath()));
+			$this->lastError = self::ERROR_COPY_FAILED;
+			$stagedFile->delete();
+			$fileObj->delete();
+			return false;
 		}
 
-		$deleted = $fileObj->delete();
-		if (false === $deleted) {
+		$this->removeCurrent(); // removes the current file, its sizes and backups.
+
+		if (false === $stagedFile->move($targetFileObj)) {
+			Log::addError('Moving the copied file to the target failed', array($stagedFile->getFullPath(), $targetFileObj->getFullPath()));
+			$this->lastError = self::ERROR_COPY_FAILED;
+			$fileObj->delete();
+			return false;
+		}
+
+		if (false === $fileObj->delete()) {
 			Log::addWarn('Temp file could not be removed. Permission issues?');
 		}
 
 		$this->targetFile->resetStatus(); // reinit target file because it came into existence.
 
+		// The copy is a new file with the default mode; give it the mode of the file it replaces.
 		if ($permissions > 0)
-			chmod($this->targetFile->getFullPath(), $permissions); // restore permissions
+			$this->targetFile->setPermissions($permissions);
 		else {
 			Log::addWarn('Setting permissions failed');
 		}
@@ -993,10 +1004,16 @@ class ReplaceController
 	 * `../../etc` becomes `<basedir>/etc`; it does not escape uploads, and since both sides
 	 * are built on the same basedir the check always passes.
 	 *
-	 * Multisite guard: on the main site of a multisite (EnvHelper flags), a result containing
-	 * `<basedir>sites` is rejected, so main-site files cannot be moved into sub-site upload
-	 * folders. This is a prefix match, so any main-site folder whose name starts with
-	 * `sites` is rejected as well.
+	 * Multisite guard: on the main site of a multisite (is_multisite() and is_main_site(),
+	 * read at call time), a target inside `<basedir>sites/` is rejected, so main-site files
+	 * cannot be moved into sub-site upload folders. The comparison is on the whole `sites`
+	 * segment, so a folder such as `sites-archive` is accepted, and ignores case (`SITES/2`
+	 * is the folder `sites/2` on a case-insensitive filesystem). It runs twice: on the
+	 * normalized location as typed, and on the target resolved by resolveExistingPath(), so
+	 * a symlink in the main site's uploads that points into `sites/N` is rejected as well.
+	 * The `sites` folder itself is compared in both spellings, as is and resolved, in case
+	 * it is a symlink too. On the main site, $lastErrorData `path` is the resolved spelling
+	 * when only that one matched.
 	 *
 	 * The resolved strings serve the checks only. The directory returned is the basedir
 	 * WordPress reports (wp_upload_dir()['basedir']) joined with the validated, normalized
@@ -1018,7 +1035,6 @@ class ReplaceController
 		$uploadDir = wp_upload_dir();
 		$new_rel_location = $this->new_location;
 		$baseDir = realpath($uploadDir['basedir']);
-		$baseDir = realpath($uploadDir['basedir']);
 		if (false === $baseDir) { $baseDir = $uploadDir['basedir']; }
 		
 
@@ -1039,20 +1055,26 @@ class ReplaceController
 			return false;
 		}
 
-		// If multisite, prevent mainsite uploads from ending up in subsites. 
-		// Too solve, check if blog_id 20 for instance, want to overwrite something in blog_id 2, strpos doesn't detect this properly. 
-		if (true === \emr()->env()->is_multisite)
+		// On the main site of a network, refuse a target inside `<basedir>sites/`: the sub-site
+		// upload folders. Whole segment, case-insensitive, on the typed and on the resolved
+		// target (symlinks). Read at call time, not from the flags EnvHelper caches.
+		if (is_multisite() && is_main_site())
 		{
-			$mainsite = \emr()->env()->is_mainsite; 
+			$sitesDirs = array($basedir . 'sites/');
+			$resolvedSites = $this->resolveExistingPath($basedir, 'sites');
+			if (! in_array($resolvedSites, $sitesDirs, true)) {
+				$sitesDirs[] = $resolvedSites;
+			}
 
-			// If Mainsite, it should not accepts a /sites/ path
-			if (true === $mainsite)
-			{
-				if (strpos($realPath, $basedir . 'sites') !== false)	
-				{
+			$resolvedPath = $this->resolveExistingPath($basedir, substr($realPath, strlen($basedir)));
+
+			foreach (array($realPath, $resolvedPath) as $candidate) {
+				foreach ($sitesDirs as $sitesDir) {
+					if (stripos($candidate, $sitesDir) === 0) {
 						$this->lastError = self::ERROR_DIRECTORY_SECURITY;
-						$this->lastErrorData = array('path' => $realPath, 'basedir' => $basedir);
-						return false; 
+						$this->lastErrorData = array('path' => $candidate, 'basedir' => $basedir);
+						return false;
+					}
 				}
 			}
 		}
@@ -1060,6 +1082,38 @@ class ReplaceController
 		// Final result
 		$realPath = trailingslashit($uploadDir['basedir']) . substr($realPath, strlen($basedir));
 		return $realPath;
+	}
+
+	/**
+	 * Resolves the existing part of a path below a base directory, leaving the rest as is.
+	 *
+	 * Walks $relative segment by segment from $base (the resolved, normalized basedir with
+	 * trailing slash). Each segment that exists on disk goes through realpath(), so symlinks
+	 * and, on a case-insensitive filesystem, the spelling the filesystem knows are settled;
+	 * from the first segment that does not exist (or that realpath() cannot read), the
+	 * remaining segments are appended unchanged. A path that does not exist yet is therefore
+	 * never refused for that reason. The walk starts at $base and never looks above it.
+	 *
+	 * @param string $base     Resolved, normalized directory with trailing slash.
+	 * @param string $relative Path below $base, normalized (no `.` or `..` segments).
+	 * @return string The resolved, normalized path with trailing slash.
+	 */
+	private function resolveExistingPath($base, $relative)
+	{
+		$current = untrailingslashit($base);
+		$segments = array_values(array_filter(explode('/', $relative), 'strlen'));
+
+		foreach ($segments as $index => $segment) {
+			$candidate = $current . '/' . $segment;
+			$resolved = file_exists($candidate) ? realpath($candidate) : false;
+			if (false === $resolved) {
+				$current = $current . '/' . implode('/', array_slice($segments, $index));
+				break;
+			}
+			$current = $this->normalizePath($resolved);
+		}
+
+		return trailingslashit($current);
 	}
 
 	/**

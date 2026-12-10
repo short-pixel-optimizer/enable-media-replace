@@ -1,5 +1,10 @@
 jQuery(document).ready(function ($) {
 
+	// Two sets of buttons: under the previews (views/preview-actions.php) and at the end of the form.
+	// Each pair does the same and is enabled and disabled together.
+	var previewButtons = '#emr_preview_button, #emr_preview_button_top';
+	var replaceButtons = '#replace_image_button, #replace_image_button_top';
+
 	// Dismiss handler for the in-form notice.
 	// Showing and hiding goes through the `hidden` attribute, as everywhere else in the plugin.
 	$(document).on('click', '#emr-bg-notice .notice-dismiss', function () {
@@ -15,12 +20,12 @@ jQuery(document).ready(function ($) {
 
  // A changed option invalidates the preview: Replace waits for a new one, Preview is offered again.
  $('.replace_type.wrapper input').on('change input', function () {
-	 	 $('#replace_image_button').prop('disabled', 'disabled');
-	 	 $('#emr_preview_button').prop('disabled', false);
+	 	 $(replaceButtons).prop('disabled', 'disabled');
+	 	 $(previewButtons).prop('disabled', false);
  });
 
   // Remove bg click
-  $('#emr_preview_button').on('click', () => {
+  $(previewButtons).on('click', () => {
     const method = 'POST'
     const url = emrObject.ajax_url;
    // const image = emrObject.base_url;
@@ -56,10 +61,10 @@ jQuery(document).ready(function ($) {
         }, 1000);
         $('input[type=radio][name=background_type]').attr('disabled', 'disabled');
         $('input[type=radio][name=compression_level]').attr('disabled', 'disabled');
-        $('#emr_preview_button').attr('disabled', 'disabled');
+        $(previewButtons).attr('disabled', 'disabled');
 				$('h1.response').remove();
 				$('#emr-bg-notice').prop('hidden', true).find('p').empty();
-        $('#overlay').css('visibility', 'visible');
+        $('#overlay').addClass('is-active'); // Shown by css/single.css.
 				var preview = $('.image_placeholder').last();
 				preview.find('img').remove();
 				preview.find('.textlayer').text('');
@@ -72,18 +77,19 @@ jQuery(document).ready(function ($) {
         if (response.success) {
 
 
-					$('#overlay').css('visibility', 'hidden');
+					$('#overlay').removeClass('is-active');
 					preview.find('img').remove();
 		      preview.removeClass('is_image not_image is_document');
 
-          $('#replace_image_button').prop('disabled', false);
+          $(replaceButtons).prop('disabled', false);
 
 				 var img = new Image();
 				 img.onload = function () { // Dimensions of the new image, shown on the upscale screen.
 					 preview.find('.textlayer').text(emrObject.strings.dimensions.replace('%1$s', img.naturalWidth).replace('%2$s', img.naturalHeight));
 				 };
          img.src = response.image;
-				 img.setAttribute('style', 'height: inherit;');
+				 // No inline size: css/remove_background.css shows the result at its own
+				 // size, scaled down when it is larger than the pane, like the current image.
 
 				 preview.prepend(img);
 				// preview.removeClass('not_image');
@@ -114,7 +120,7 @@ jQuery(document).ready(function ($) {
      //     initComparisons();
         }else{
 
-          $('#overlay').css('visibility', 'hidden');
+          $('#overlay').removeClass('is-active');
           if (response.plan_expired || response.quota_exceeded) {
             // Leave the preview empty; surface the message as a dismissible notice instead.
             // The text and the link come from PHP: message_html is escaped there (Api::addNoticeHtml()).
@@ -131,7 +137,7 @@ jQuery(document).ready(function ($) {
           } else {
             preview.prepend($('<h1></h1>').addClass('response').text(response.message)); // the API's message, as text
           }
-          $('#emr_preview_button').attr('disabled', false)
+          $(previewButtons).attr('disabled', false)
           $('input[type=radio][name=background_type]').attr('disabled', false)
           $('input[type=radio][name=compression_level]').attr('disabled', false)
          //$('#preview-area').show();

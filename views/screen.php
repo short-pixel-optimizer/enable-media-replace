@@ -22,7 +22,9 @@
  *
  * Form: POST, multipart, to UIHelper::getFormUrl() (action
  * `media_replace_upload`), handled by UploadViewController::load().
- * Nonce: action `media_replace_upload`, field `emr_nonce`. Inputs:
+ * Nonce: action `media_replace_upload`, field `emr_nonce`. A second nonce, action
+ * `media-form`, field `_wpnonce`, is the one core's upload form posts: EMR does not
+ * verify it, callbacks of other plugins on `wp_handle_upload_prefilter` may. Inputs:
  * - ID (hidden) attachment id
  * - userfile (file input, rendered by UIHelper::getPreviewImage/getPreviewFile with `is_upload`)
  * - remove_after_progress (checkbox, only when background removal is possible and
@@ -99,6 +101,7 @@ $uiHelper = emr()->uiHelper();
 
 	<header class="emr-page-header">
 		<h1><?php esc_html_e('Enable Media Replace - Replace media', 'enable-media-replace'); ?></h1>
+		<?php echo \emr()->uiHelper()->getRateUsButton(); // Escaped in UIHelper. ?>
 	</header>
 	<hr class="wp-header-end">
 	<?php \emr()->promoBanner()->render(); // The Black Friday banner, when its campaign runs. ?>
@@ -116,6 +119,9 @@ $uiHelper = emr()->uiHelper();
 
 	<form enctype="multipart/form-data" method="POST" action="<?php echo esc_url($formurl); ?>">
 		<?php wp_nonce_field('media_replace_upload', 'emr_nonce'); ?>
+    <?php  // This nonce mimicks the WP Upload form nonce for filtering plugins who check this 
+          wp_nonce_field('media-form', '_wpnonce'); 
+    ?> 
 
 <div class='editor-wrapper'>
     <section class='image_chooser wrapper'>
@@ -133,14 +139,14 @@ $uiHelper = emr()->uiHelper();
 		</p>
 
     <p><?php printf(__('Maximum file size: <strong>%s</strong>','enable-media-replace'), size_format(wp_max_upload_size() ) ) ?></p>
-    <div class='form-error filesize'><p><?php printf(__('%s exceeds the maximum upload size for this site.', 'enable-media-replace'), '<span class="fn"></span>'); ?></p>
+    <div class='form-error filesize' hidden><p><?php printf(__('%s exceeds the maximum upload size for this site.', 'enable-media-replace'), '<span class="fn"></span>'); ?></p>
     </div>
 
-    <div class='form-warning filetype'><p><?php printf(__('The replacement file does not have the same file type. This can lead to unexpected issues ( %s )', 'enable-media-replace'), '<span class="source_type"></span> - <span class="target_type"></span>'); ?>
+    <div class='form-warning filetype' hidden><p><?php printf(__('The replacement file does not have the same file type. This can lead to unexpected issues ( %s )', 'enable-media-replace'), '<span class="source_type"></span> - <span class="target_type"></span>'); ?>
 
     </p></div>
 
-    <div class='form-warning mimetype'><p><?php esc_html_e('The replacement file type does not seem to be allowed by WordPress. This can lead to unexpected issues', 'enable-media-replace'); ?></p></div>
+    <div class='form-warning mimetype' hidden><p><?php esc_html_e('The replacement file type does not seem to be allowed by WordPress. This can lead to unexpected issues', 'enable-media-replace'); ?></p></div>
 
     <div class='image_previews'>
 
@@ -198,7 +204,7 @@ $uiHelper = emr()->uiHelper();
             <?php printf( esc_html__("Note: This option requires you to upload a file of the same type (%s) as the file you want to replace. The attachment name will remain the same (%s) regardless of what the file you upload is called. If a CDN is used, remember to clear the cache for this image!", "enable-media-replace"), $sourceFile->getExtension(), $sourceFile->getFileName() ); ?>
         </p>
 
-				<p class='form-warning filetype'><?php _e('If you replace the file with a different filetype, this file might become unreadable and / or cause unexpected issues', 'enable-media-replace'); ?>
+				<p class='form-warning filetype' hidden><?php _e('If you replace the file with a different filetype, this file might become unreadable and / or cause unexpected issues', 'enable-media-replace'); ?>
 				</p>
 
         <?php do_action('emr_after_search_type_options'); ?>

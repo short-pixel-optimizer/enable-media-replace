@@ -80,6 +80,14 @@ class UIHelper
 	const NOTICE_BULK_ENHANCE = 'EMR002';
 
 	/**
+	 * Where every review button and link points: the review form of the plugin
+	 * on WordPress.org, filtered on five stars.
+	 *
+	 * @var string
+	 */
+	const REVIEW_URL = 'https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post';
+
+	/**
 	 * A number for display: number_format_i18n() without a trailing ".00",
 	 * and a plain space for a locale's non-breaking thousands separator
 	 * (SPIO's UiHelper::formatNumber()). A non-numeric value is returned as is.
@@ -461,8 +469,6 @@ class UIHelper
 				$is_document = false;
 
 				$defaults = array(
-						'width' => $this->preview_width,
-						'height' => $this->preview_height,
 						'is_image' => false,
 						'is_document' => $is_document,
 						'is_upload' => false,
@@ -515,12 +521,10 @@ class UIHelper
 
 			// data-zoom-src: the full-size file, for the hover magnifier (js/emr-magnifier.js).
 			$full = wp_get_attachment_image_url($attach_id, 'full');
-			$image = sprintf("<img src='%s' width='%d' height='%d' class='image' data-zoom-src='%s' style='max-width:100%%; max-height: 100%%;' />",
+			$image = sprintf("<img src='%s' width='%d' height='%d' class='image' data-zoom-src='%s' />",
         esc_url($url), $image_width, $image_height, esc_url($full ? $full : $url) );
 
 			$defaults = array(
-				'width' => $width,
-				'height' => $height,
 				'image' => $image,
 				'mime_type' => $mime_type,
 				'is_upload' => false,
@@ -534,8 +538,7 @@ class UIHelper
 	}
 
   /**
-   * Returns an error placeholder (non-image box with the 'dashicons-no' icon)
-   * at the current preview size.
+   * Returns an error placeholder (non-image box with the 'dashicons-no' icon).
    *
    * @param int $attach_id Unused; views pass -1.
    * @return string HTML.
@@ -543,8 +546,6 @@ class UIHelper
   public function getPreviewError($attach_id)
   {
     $args = array(
-      'width' => $this->preview_width,
-      'height' => $this->preview_height,
       'icon' => 'dashicons-no',
       'is_image' => false,
     );
@@ -553,12 +554,14 @@ class UIHelper
   }
 
   /**
-   * Returns a document placeholder (300 x 300, non-image) for a file.
+   * Returns a document placeholder (non-image) for a file.
    *
    * The text layer shows the file name when $attach_id > 0, and the box
    * carries the file's MIME type (falling back to the post MIME type when
    * the server cannot detect it) and its size. The replace screen also calls
-   * it with -1 and `is_upload => true` to render the upload drop zone.
+   * it with -1 and `is_upload => true` to render the upload drop zone: that
+   * pane has an empty text layer and no size, since no file is chosen yet
+   * (js/emr_admin.js fills both in).
    *
    * @param int    $attach_id Attachment ID, or a value <= 0 for no file name.
    * @param object $file      FileModel (getFileName(), getMime(), getFileSize()).
@@ -583,14 +586,12 @@ class UIHelper
 		}
 
     $defaults = array(
-      'width' => 300,
-      'height' => 300,
       'is_image' => false,
       'is_document' => true,
 			'is_upload' => false,
       'layer' => $filename,
       'mime_type' => $mime_type,
-      'file_size' => $file->getFileSize(),
+      'file_size' => ($attach_id > 0) ? $file->getFileSize() : false, // The upload pane has no file yet.
     );
 		$args = wp_parse_args($args, $defaults);
 
@@ -634,41 +635,38 @@ class UIHelper
   /**
    * Renders a preview box.
    *
-   * The box is a div.image_placeholder sized to at least 150 x 150 pixels.
+   * The box is a div.image_placeholder without a size of its own: the
+   * stylesheets of the screens size the panes (scss/single.scss,
+   * scss/remove_background.scss), and no inline style is printed.
    * Classes: 'is_image' or 'not_image', plus 'is_document' and
    * 'upload-file-action' when those flags are set. With `is_upload` strictly
    * true it contains the "New" title, the `userfile` file input and the
    * drag-and-drop label; otherwise a "Current" title (or "Preview" with
    * `remove_bg_ui` or `upscale_ui`) and the given image HTML. Then the icon,
-   * the text layer (only when setSourceSizes() found full dimensions above
-   * zero), the remove-background or upscale overlay when requested, and the
-   * formatted file size.
+   * the text layer (when setSourceSizes() found full dimensions above zero,
+   * and always in a document pane, where it holds the file name: empty in the
+   * upload pane until js/emr_admin.js writes the name of the chosen file), the
+   * remove-background or upscale overlay when requested, and the formatted
+   * file size.
    *
    * @param array $args {
-   *     @type int|float   $width        Box width; default 150, minimum 150.
-   *     @type int|float   $height       Box height; default 150, minimum 150.
    *     @type string      $image        HTML of the image; default ''.
-   *     @type string      $icon         Dashicons class; default 'dashicons-media-document'.
-   *     @type string      $layer        Text layer; default "full_width x full_height".
+   *     @type string      $icon         Dashicons class, printed through esc_attr(); default 'dashicons-media-document'.
+   *     @type string|bool $layer        Text layer, printed through esc_html(); default "full_width x full_height".
    *     @type bool        $is_image     Default true.
    *     @type bool        $is_document  Default false.
    *     @type bool        $is_upload    Right-side upload interface; default false.
-   *     @type string|bool $mime_type    Written to data-filetype; default false (omitted).
+   *     @type string|bool $mime_type    Written to data-filetype through esc_attr(); default false (omitted).
    *     @type int|bool    $file_size    Bytes, shown through size_format(); default false (empty).
    *     @type bool        $remove_bg_ui Adds the "Removing background…" overlay; default false.
    *     @type bool        $upscale_ui   Adds the "Upscaling image…" overlay instead, with the same
    *                                     "Preview" title; wins over `remove_bg_ui`; default false.
    * }
    * @return string HTML.
-   *
-   * @todo `mime_type`, `layer` (a file name in getPreviewFile()) and `icon`
-   *       are printed without escaping. Wrap them in esc_attr() / esc_html().
    */
   public function getPlaceHolder($args)
   {
     $defaults = array(
-        'width' => 150,
-        'height' => 150,
         'image' => '',
         'icon' => 'dashicons-media-document',
         'layer' =>  $this->full_width . ' x ' . $this->full_height,
@@ -684,14 +682,6 @@ class UIHelper
     );
 
     $args = wp_parse_args($args, $defaults);
-
-    $w = $args['width'];
-    $h = $args['height'];
-
-    if ($w < 150)   // minimum
-      $w = 150;
-    if ($h < 150)
-      $h = 150;
 
     $icon = $args['icon'];
 
@@ -716,7 +706,7 @@ class UIHelper
     $filetype = '';
     if ($args['mime_type'])
     {
-      $filetype = 'data-filetype="' . $args['mime_type'] . '"';
+      $filetype = 'data-filetype="' . esc_attr($args['mime_type']) . '"';
     }
 
     $filesize = ($args['file_size']) ? $args['file_size'] : '';
@@ -730,7 +720,7 @@ class UIHelper
 			$background_remove_ui = $this->getUpscaleUI();
 		}
 
-    $output = "<div class='image_placeholder $placeholder_class' $filetype style='width:" . $w . "px; height:". $h ."px'> ";
+    $output = "<div class='image_placeholder $placeholder_class' $filetype> ";
 		if (true === $args['is_upload'])
 		{
 			$output .= "<span class='upload-title'>" . __('New', 'enable-media-replace') . "</span>";
@@ -745,11 +735,12 @@ class UIHelper
 			$output .= "<span class='upload-title'>" . $title . "</span>";
     	$output .= $args['image'];
 		}
-    $output .= "<div class='dashicons $icon'>&nbsp;</div>";
+    $output .= "<div class='dashicons " . esc_attr($icon) . "'>&nbsp;</div>";
 
-    if ($this->full_width > 0 && $this->full_height > 0)
+    // A document pane always has the layer: it shows the file name, and js/emr_admin.js writes the name of a chosen file into it.
+    if (($this->full_width > 0 && $this->full_height > 0) || true == $args['is_document'])
     {
-      $output .= "<span class='textlayer'>" . $args['layer'] . "</span>";
+      $output .= "<span class='textlayer'>" . esc_html((string) $args['layer']) . "</span>";
     }
 		if ('' !== $args['hint'])
 		{
@@ -1025,6 +1016,75 @@ class UIHelper
 	}
 
 	/**
+	 * The five stars of the review buttons and links, hidden from screen
+	 * readers (the text next to them says what the link does).
+	 *
+	 * @return string HTML.
+	 */
+	public function getReviewStars()
+	{
+		return '<span class="emr-stars" aria-hidden="true">&#11088;&#11088;&#11088;&#11088;&#11088;</span>';
+	}
+
+	/**
+	 * The "Rate Us!" button in the header bar of every EMR screen
+	 * (`.emr-page-header`), after ShortPixel Image Optimizer's header button,
+	 * with five stars. Opens REVIEW_URL in a new tab. Styles:
+	 * scss/_page-header.scss.
+	 *
+	 * @return string Escaped HTML.
+	 */
+	public function getRateUsButton()
+	{
+		return '<a class="emr-rate-us" href="' . esc_url(self::REVIEW_URL) . '" target="_blank" rel="noopener noreferrer">'
+			. $this->getReviewStars()
+			. '<span class="emr-rate-us-label">' . esc_html__('Rate Us!', 'enable-media-replace') . '</span>'
+			. '</a>';
+	}
+
+	/**
+	 * The review area at the end of the bulk dashboard and finished panels,
+	 * after the "Rate ShortPixel" button of ShortPixel Image Optimizer's bulk
+	 * page: one line of text and a button to REVIEW_URL (new tab). Styles:
+	 * scss/bulk.scss.
+	 *
+	 * @return string Escaped HTML.
+	 */
+	public function getReviewArea()
+	{
+		return '<div class="emr-bulk-review">'
+			. '<p class="emr-bulk-review-text">' . esc_html__('Happy with Enable Media Replace? Your review helps other people find the plugin.', 'enable-media-replace') . '</p>'
+			. '<a class="button emr-bulk-review-button" href="' . esc_url(self::REVIEW_URL) . '" target="_blank" rel="noopener noreferrer">'
+			. $this->getReviewStars()
+			. '<span>' . esc_html__('Rate Enable Media Replace', 'enable-media-replace') . '</span>'
+			. '</a>'
+			. '</div>';
+	}
+
+	/**
+	 * The review line of the success screen, shown after a replacement, a
+	 * background removal or an upscale: a short text and a link to REVIEW_URL
+	 * (new tab) with the five stars.
+	 *
+	 * @return string Escaped HTML.
+	 */
+	public function getReviewLine()
+	{
+		$link = '<a class="emr-review-link" href="' . esc_url(self::REVIEW_URL) . '" target="_blank" rel="noopener noreferrer">'
+			. sprintf(
+				/* translators: %s: five star symbols. */
+				esc_html__('Leave us a %s review', 'enable-media-replace'),
+				$this->getReviewStars() . '<span class="screen-reader-text">' . esc_html__('five-star', 'enable-media-replace') . '</span>'
+			)
+			. '</a>';
+
+		return '<p class="emr-success-review">'
+			/* translators: %s: the link "Leave us a (five stars) review". */
+			. sprintf(esc_html__('Happy with Enable Media Replace? %s, it helps us a lot!', 'enable-media-replace'), $link)
+			. '</p>';
+	}
+
+	/**
 	 * Returns the "Removing background…" overlay with its CSS spinner.
 	 *
 	 * @return string HTML.
@@ -1134,6 +1194,11 @@ class UIHelper
 	 * icons of img/icons/ (styles: css/notices.css, enqueued by
 	 * EnableMediaReplacePlugin::admin_scripts() on the notice screens).
 	 *
+	 * With Bulk Enhance switched off (`emr/feature/bulk`,
+	 * EnableMediaReplacePlugin::isBulkEnabled()) there is no page to announce:
+	 * nothing is queued, and an announcement queued earlier is removed from the
+	 * store.
+	 *
 	 * @return void
 	 */
 	public function featureNotice()
@@ -1142,6 +1207,12 @@ class UIHelper
 			return;
 		}
 		$notices = Notices::getInstance();
+		if (false === \emr()->isBulkEnabled()) {
+			if (false !== $notices->getNoticeByID(self::NOTICE_BULK_ENHANCE)) {
+				Notices::removeNoticeByID(self::NOTICE_BULK_ENHANCE);
+			}
+			return;
+		}
 		if (false !== $notices->getNoticeByID(self::NOTICE_NEW_FEATURE)) {
 			Notices::removeNoticeByID(self::NOTICE_NEW_FEATURE);
 		}

@@ -10,13 +10,19 @@
  *   - `replace_and_search` with another file name: renamed file, links in
  *     a post rewritten, old file gone;
  *   - `replace_and_search` with a new location: the file moves there;
+ *   - a submit input of another plugin's admin notice above the form: the
+ *     Replace button is still the one that is enabled;
+ *   - the second file type warning, under "Just replace the file" (pinned:
+ *     it stays hidden);
  *   - the client-side size check, through the file input and through
  *     drag and drop;
  *   - an SVG sanitizer on `wp_handle_upload_prefilter` (the support plugin's
  *     stand-in, option emr_e2e_svg_sanitizer): the type is checked after the
- *     prefilter cleaned the file, and a prefilter refusal ends on the error
- *     screen.
+ *     prefilter cleaned the file, a prefilter refusal ends on the error
+ *     screen with the prefilter's reason, and a prefilter that verifies
+ *     core's `media-form` nonce accepts the replace form.
  */
+import type { Locator } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { ErrorScreen, ReplaceScreen, fixtureFile } from '../helpers/emr';
 import { expectSuccessThenRedirect, fetchBytes, paddedJpeg, submitReplace } from '../helpers/journeys';
@@ -115,6 +121,72 @@ test.describe('Replace: replace mode', () => {
 		await expect(page.locator('.form-warning.mimetype')).toBeHidden();
 		await expect(page.locator('.form-error.filesize')).toBeHidden();
 		await expect(screen.uploadPreview.locator('.textlayer')).toHaveText('190 x 15');
+	});
+
+	test('a submit input of another plugin above the form does not keep the Replace button disabled', async ({ page, emr }) => {
+		const id = emr.seed.attachment_id;
+		// The support plugin's notice: a form with a "Dismiss" submit input.
+		await emr.setOption('emr_e2e_foreign_notice', 1);
+
+		const screen = new ReplaceScreen(page);
+		await screen.goto(id);
+
+		// Precondition: the foreign input is the first submit input of the
+		// document, before the Replace button, and both start as rendered.
+		const foreign = page.locator('.emr-e2e-foreign-notice input[type="submit"]');
+		await expect(foreign).toHaveCount(1);
+		const firstSubmit = await page.evaluate(() => {
+			const first = document.querySelector('input[type="submit"]') as HTMLInputElement;
+			return { name: first.name, id: first.id };
+		});
+		expect(firstSubmit).toEqual({ name: 'dismiss', id: '' });
+		await expect(foreign).toBeEnabled();
+		await expect(screen.submit).toBeDisabled();
+
+		const upload = await emr.generatedFile(640, 480, { name: 'emr-e2e-foreign-notice.jpg' });
+		await screen.fileInput.setInputFiles(upload);
+		await expect(screen.uploadPreview.locator('.textlayer')).toHaveText('640 x 480');
+		await expect(screen.submit).toBeEnabled();
+		await expect(foreign).toBeEnabled();
+
+		// A file the size check refuses disables the Replace button again, and only it.
+		const max = await page.evaluate(() => Number((window as unknown as { emr_options: { maxfilesize: number } }).emr_options.maxfilesize));
+		expect(max).toBeGreaterThan(0);
+		expect(max).toBeLessThan(64 * 1024 * 1024);
+		await screen.fileInput.setInputFiles(paddedJpeg(upload, max + 1, 'emr-e2e-foreign-too-big.jpg'));
+		await expect(page.locator('.form-error.filesize')).toBeVisible();
+		await expect(screen.submit).toBeDisabled();
+		await expect(foreign).toBeEnabled();
+
+		// The whole journey works with the notice on the screen.
+		await screen.chooseFile(upload);
+		await submitReplace(screen);
+		await expectSuccessThenRedirect(page, id);
+		const after = await emr.attachment(id);
+		expect(after.metadata && after.metadata.width).toBe(640);
+	});
+
+	/**
+	 * Defect: views/screen.php has two `.form-warning.filetype` elements, the
+	 * box above the previews and a paragraph under "Just replace the file".
+	 * js/emr_admin.js (warningFileType) shows only the first one, so the
+	 * paragraph never appears. Fixed when both are visible on a type
+	 * mismatch: the last assertion then fails and flips to toBeVisible().
+	 */
+	test('the file type warning under the replace option stays hidden on a type mismatch pinned_for_deferred_fix', async ({ page, emr }) => {
+		const screen = new ReplaceScreen(page);
+		await screen.goto(emr.seed.attachment_id);
+
+		const warnings = page.locator('.form-warning.filetype');
+		await expect(warnings).toHaveCount(2);
+		const second = page.locator('p.form-warning.filetype');
+		await expect(second).toHaveCount(1);
+		await expect(second).toContainText('If you replace the file with a different filetype');
+
+		await screen.chooseFile(fixtureFile('codeispoetry.png'));
+		// The first warning proves the mismatch was detected.
+		await expect(page.locator('div.form-warning.filetype')).toBeVisible();
+		await expect(second).toBeHidden();
 	});
 });
 
@@ -312,6 +384,10 @@ test.describe('Replace: upload prefilter', () => {
 		// The prefilter's error is honoured (the upload error), not passed
 		// over to end as a file type refusal (the security message).
 		await expect(error.message).toHaveText('Updating the WordPress attachment failed');
+		// With the reason the prefilter gave, so the user sees which rule refused the file.
+		await expect(error.description).toHaveText(
+			'Handle upload filter reported error. This might be caused by other plugins or themes : This SVG could not be safely imported.',
+		);
 
 		const after = await emr.attachment(svg.id);
 		expect(after.file).toBe(before.file);
@@ -319,4 +395,147 @@ test.describe('Replace: upload prefilter', () => {
 		const stored = (await fetchBytes(request, `${after.url}?t=${Date.now()}`)).body.toString();
 		expect(stored).toContain('fill="#2a7"');
 	});
+
+	test('a prefilter that verifies the nonce of the core upload form accepts the replace form', async ({ page, emr, request }) => {
+		// The fixture upload does not come from a form: it is made under
+		// 'sanitize', and the nonce check is switched on for the replace only.
+		await emr.setOption('emr_e2e_svg_sanitizer', 'sanitize');
+		const svg = await emr.uploadFixture('test-vector.svg', { as: 'emr-e2e-nonce.svg' });
+		await emr.setOption('emr_e2e_svg_sanitizer', 'nonce');
+
+		const screen = new ReplaceScreen(page);
+		await screen.goto(svg.id);
+		// The field core's upload form posts, which the stand-in verifies as SVG Support does.
+		await expect(page.locator('form input[name="_wpnonce"]')).toHaveCount(1);
+		await screen.chooseFile(dirtySvg());
+		await submitReplace(screen);
+
+		// Without a valid media-form nonce the stand-in refuses the file and
+		// the request ends on the error screen.
+		await expectSuccessThenRedirect(page, svg.id);
+
+		const after = await emr.attachment(svg.id);
+		expect(after.file).toBe(svg.file);
+		const stored = (await fetchBytes(request, `${after.url}?t=${Date.now()}`)).body.toString();
+		expect(stored).toContain('fill="#a27"');
+	});
+
+	test('a chosen file smaller than the pane is centered in it at its own size, under the title', async ({ page, emr }) => {
+		const screen = new ReplaceScreen(page);
+		await screen.goto(emr.seed.attachment_id);
+		// 321 x 123, smaller than the pane in both directions.
+		await screen.chooseFile(fixtureFile('test-vector.svg'));
+
+		const pane = screen.uploadPreview;
+		const image = pane.locator('img');
+		await expect
+			.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 321), { message: 'the chosen file renders' })
+			.toBe(true);
+		await expect(pane).toHaveClass(/is_image/);
+		// The stylesheet places it; the script sets no inline size or position.
+		expect(await image.getAttribute('style')).toBeNull();
+
+		const box = await pane.evaluate((el) => {
+			const p = el.getBoundingClientRect();
+			const i = el.querySelector('img')!.getBoundingClientRect();
+			return {
+				width: i.width,
+				height: i.height,
+				dx: i.left + i.width / 2 - (p.left + p.width / 2),
+				dy: i.top + i.height / 2 - (p.top + p.height / 2),
+			};
+		});
+		expect(box.width).toBe(321);
+		expect(box.height).toBe(123);
+		expect(Math.abs(box.dx), 'centered horizontally').toBeLessThanOrEqual(1);
+		expect(Math.abs(box.dy), 'centered vertically').toBeLessThanOrEqual(1);
+
+		// The title and the size stay readable; the invitation text gives way to the image.
+		await expect(pane.locator('.upload-title')).toBeVisible();
+		await expect(pane.locator('.textlayer')).toHaveText('321 x 123');
+		await expect(pane.locator('.drag-and-drop-title span')).toBeHidden();
+		// The pane still opens the file dialog.
+		await expect(pane.locator('.drag-and-drop-title')).toBeVisible();
+	});
+
+	test('the warnings are switched with the hidden attribute and the scripts set no inline style', async ({ page, emr }) => {
+		const screen = new ReplaceScreen(page);
+		await screen.goto(emr.seed.attachment_id);
+
+		// As printed by the view: hidden, before any script decision.
+		const typeWarning = page.locator('div.form-warning.filetype');
+		const mimeWarning = page.locator('.form-warning.mimetype');
+		const sizeError = page.locator('.form-error.filesize');
+		for (const box of [typeWarning, mimeWarning, sizeError]) {
+			await expect(box).toHaveAttribute('hidden', '');
+			await expect(box).toBeHidden();
+		}
+
+		// A jpg replaced by an svg: another type, and one WordPress does not allow.
+		await screen.chooseFile(fixtureFile('test-vector.svg'));
+		await expect(typeWarning).toBeVisible();
+		await expect(mimeWarning).toBeVisible();
+		await expect(typeWarning).not.toHaveAttribute('hidden', '');
+		await expect(sizeError).toBeHidden();
+
+		// A matching file takes the warnings away again.
+		await screen.chooseFile(await emr.generatedFile(320, 240, { name: 'emr-e2e-no-inline.jpg' }));
+		await expect(typeWarning).toBeHidden();
+		await expect(mimeWarning).toBeHidden();
+		await expect(screen.uploadPreview.locator('.textlayer')).toHaveText('320 x 240');
+		await expect(screen.uploadPreview.locator('.textlayer')).toHaveCSS('opacity', '1');
+
+		// Nothing on the screen carries an inline style, the preview panes included.
+		const styled = await page.locator('.emr_upload_form [style]').evaluateAll((els) => els.map((el) => el.className));
+		expect(styled).toEqual([]);
+	});
+	test('a document shows its name in both panes, and a chosen file takes the place of the upload text', async ({ page, emr }) => {
+		const xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+		const current = await emr.uploadFixture('test-sheet.xlsx', { as: 'plan-november.xlsx' });
+		const screen = new ReplaceScreen(page);
+		await screen.goto(current.id);
+		const invitation = screen.uploadPreview.locator('.drag-and-drop-title span');
+		const iconBottom = async (pane: Locator) => {
+			const box = await pane.locator('.dashicons').boundingBox();
+			return box!.y + box!.height;
+		};
+
+		// Before: the current file by name and size; the upload text under the icon, not across it.
+		await expect(screen.currentPreview.locator('.textlayer')).toHaveText('plan-november.xlsx');
+		await expect(screen.currentPreview.locator('.textlayer')).toBeVisible();
+		await expect(screen.currentPreview.locator('.image_size')).toBeVisible();
+		await expect(screen.currentPreview.locator('.image_size')).not.toHaveText('');
+		await expect(invitation).toBeVisible();
+		expect((await invitation.boundingBox())!.y).toBeGreaterThanOrEqual(await iconBottom(screen.uploadPreview));
+		await expect(screen.uploadPreview.locator('.textlayer')).toBeHidden();
+		await expect(screen.uploadPreview.locator('.image_size')).toHaveText('');
+		await expect(screen.uploadPreview).not.toHaveClass(/is-selected/);
+		const idle = await screen.uploadPreview.evaluate((el) => getComputedStyle(el).borderTopColor);
+
+		// After: the chosen file by name and size, no upload text, a marked pane.
+		await screen.fileInput.setInputFiles({ ...fixtureFile('test-sheet.xlsx'), name: 'plan-december.xlsx', mimeType: xlsx });
+		await expect(screen.uploadPreview).toHaveClass(/is-selected/);
+		await expect(screen.uploadPreview.locator('.textlayer')).toHaveText('plan-december.xlsx');
+		await expect(screen.uploadPreview.locator('.textlayer')).toBeVisible();
+		expect((await screen.uploadPreview.locator('.textlayer').boundingBox())!.y).toBeGreaterThanOrEqual(await iconBottom(screen.uploadPreview));
+		await expect(screen.uploadPreview.locator('.image_size')).toBeVisible();
+		await expect(screen.uploadPreview.locator('.image_size')).toHaveText(/^\d+\.\d\d\s+B$/);
+		await expect(invitation).toBeHidden();
+		await expect(screen.uploadPreview.locator('.drag-and-drop-title'), 'the click layer stays').toBeVisible();
+		expect(await screen.uploadPreview.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toBe(idle);
+		await expect(screen.currentPreview.locator('.textlayer')).toHaveText('plan-november.xlsx');
+		await expect(screen.submit).toBeEnabled();
+	});
+
+	test('a chosen image marks the New pane as well', async ({ page, emr }) => {
+		const screen = new ReplaceScreen(page);
+		await screen.goto(emr.seed.attachment_id);
+		await expect(screen.uploadPreview).not.toHaveClass(/is-selected/);
+
+		await screen.fileInput.setInputFiles(await emr.generatedFile(320, 200, { format: 'png', name: 'new.png' }));
+
+		await expect(screen.uploadPreview).toHaveClass(/is-selected/);
+		await expect(screen.uploadPreview).toHaveClass(/is_image/);
+	});
+
 });

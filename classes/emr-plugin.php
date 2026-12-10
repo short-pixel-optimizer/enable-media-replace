@@ -142,7 +142,8 @@ class EnableMediaReplacePlugin
     }
 
     /**
-     * `admin_init` callback: fills the feature flags and loads the AJAX handlers.
+     * `admin_init` callback: fills the feature flags, loads the AJAX handlers
+     * and registers the DebugController (admin-post.php fires admin_init too).
      *
      * Also called from useFeature() when the flags are still empty, which
      * happens outside admin requests.
@@ -170,6 +171,9 @@ class EnableMediaReplacePlugin
 
         // Load Submodules
         new Ajax();
+
+        // EMR's view on SPIO's Debug tab and its admin-post actions (registers once per request).
+        \EnableMediaReplace\Controller\DebugController::getInstance()->register();
     }
 
     /**
@@ -207,6 +211,26 @@ class EnableMediaReplacePlugin
     public function env()
     {
         return envHelper::getInstance();
+    }
+
+    /**
+     * Tells whether Bulk Enhance is offered in the admin.
+     *
+     * With the filter answering false there is no Media > Bulk Enhance page
+     * (menu(): the page is not registered, so its URL is refused as well), no
+     * Bulk Enhance dropdown in the Media Library (list, grid and media modal)
+     * and no filtering on its query argument (MediaLibraryFilterController),
+     * and no Bulk Enhance announcement (UIHelper::featureNotice()). Read on
+     * every call and not cached: the callers run from `admin_menu` on, well
+     * after the themes and plugins that add the filter.
+     *
+     * @hook filter emr/feature/bulk Shows Bulk Enhance in the admin. Default true.
+     *
+     * @return bool
+     */
+    public function isBulkEnabled()
+    {
+        return (bool) apply_filters('emr/feature/bulk', true);
     }
 
     /**
@@ -475,6 +499,10 @@ class EnableMediaReplacePlugin
         add_submenu_page('upload.php', $title, $title, 'upload_files', 'enable-media-replace/enable-media-replace.php', array($this, 'route'));
 
         // The visible bulk page (Media > Bulk Enhance). Administrators only; hide_sub_menu() leaves it alone.
+        // Not registered at all when the `emr/feature/bulk` filter switches Bulk Enhance off.
+        if (false === $this->isBulkEnabled()) {
+            return;
+        }
         add_submenu_page('upload.php', esc_html__('Bulk Enhance', 'enable-media-replace'), esc_html__('Bulk Enhance', 'enable-media-replace'), BulkAjaxController::CAPABILITY, self::BULK_PAGE_SLUG, array(BulkViewController::getInstance(), 'load'));
     }
 
@@ -533,6 +561,11 @@ class EnableMediaReplacePlugin
                 'warning' => '<img class="emr-notice-icon" src="' . plugins_url('img/notices/robo-scared.png', EMR_ROOT_FILE) . '">',
                 'error' => '<img class="emr-notice-icon" src="' . plugins_url('img/notices/robo-scared.png', EMR_ROOT_FILE) . '">',
             ));
+
+            // Bulk Enhance switched off (emr/feature/bulk): an announcement stored earlier is dropped before it prints.
+            if (false === $this->isBulkEnabled()) {
+                $this->uiHelper()->featureNotice();
+            }
 
             add_action('admin_notices', array($notices, 'admin_notices')); // previous page / init time
         }

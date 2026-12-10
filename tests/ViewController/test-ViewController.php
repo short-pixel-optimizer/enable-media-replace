@@ -243,6 +243,26 @@ class ViewControllerTest extends WP_UnitTestCase {
 		$this->assertObjectNotHasProperty( 'errorDescription', $plain->getView(), 'No reason, no description.' );
 	}
 
+	/**
+	 * ERROR_UPDATE_FAILED keeps its own message and shows the `description`
+	 * of the error data (the reason a wp_handle_upload_prefilter callback of
+	 * another plugin gave). A `message` in the error data changes neither.
+	 */
+	public function test_update_failed_shows_the_description_passed_as_error_data() {
+		$controller = new EMR_TestViewController();
+
+		$exit = $this->error_exit( $controller, ViewController::ERROR_UPDATE_FAILED, array( 'description' => 'Blocked by the upload filter of another plugin' ) );
+
+		$this->assertSame( 5, $exit->getCode() );
+		$this->assertSame( 'Updating the WordPress attachment failed', $controller->getView()->errorMessage );
+		$this->assertSame( 'Blocked by the upload filter of another plugin', $controller->getView()->errorDescription );
+
+		$other = new EMR_TestViewController();
+		$this->error_exit( $other, ViewController::ERROR_UPDATE_FAILED, array( 'message' => 'Not a description' ) );
+		$this->assertSame( 'Updating the WordPress attachment failed', $other->getView()->errorMessage, 'A message in the error data does not replace the message.' );
+		$this->assertObjectNotHasProperty( 'errorDescription', $other->getView(), 'No description, no description shown.' );
+	}
+
 	public function test_view_error_overwrites_an_earlier_error_message() {
 		$controller                           = new EMR_TestViewController();
 		$controller->getView()->errorMessage = 'Set by the caller';
@@ -593,5 +613,23 @@ class ViewControllerTest extends WP_UnitTestCase {
 		$this->assertIsInt( $footer );
 		$this->assertGreaterThan( $link, $footer );
 		$this->assertStringContainsString( '</html>', $output );
+	}
+
+	public function test_success_view_has_the_rate_us_button_and_the_review_line_above_the_countdown() {
+		$this->admin_context();
+		$controller                      = new EMR_TestViewController();
+		$controller->getView()->postUrl = 'https://example.org/wp-admin/post.php?action=edit&post=7&emr_replaced=1';
+
+		$output = $this->capture(
+			function () use ( $controller ) {
+				$controller->renderView( 'success', false );
+			}
+		);
+
+		$this->assertMatchesRegularExpression( '~<header class="emr-page-header">\s*<h1>Enable Media Replace</h1>\s*<a class="emr-rate-us" ~', $output );
+		$this->assertSame( 1, substr_count( $output, 'class="emr-rate-us"' ) );
+		$this->assertSame( 1, substr_count( $output, '<p class="emr-success-review">' ) );
+		$this->assertSame( 2, substr_count( $output, 'href="https://wordpress.org/support/plugin/enable-media-replace/reviews/?filter=5#new-post"' ), 'The button and the line.' );
+		$this->assertLessThan( strpos( $output, 'id="redirect_counter"' ), strpos( $output, '<p class="emr-success-review">' ), 'The review line comes before the countdown.' );
 	}
 }

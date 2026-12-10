@@ -13,16 +13,19 @@
 				gap: 20px;
 				align-items: stretch;
 		}
-		// !important: the placeholder gets an inline width / height.
 		.image_placeholder
 		{
-				width: 100% !important;
-				max-width: none !important;
-				height: 520px !important; // Large enough to judge the edges; js/emr-magnifier.js zooms further.
+				width: 100%;
+				max-width: none;
+				// Large enough to judge the edges (js/emr-magnifier.js zooms further), and no taller
+				// than the window allows with the header above and the Preview, Replace and Cancel
+				// buttons and their hint (views/preview-actions.php) below: those stay on screen
+				// without scrolling.
+				height: clamp(280px, calc(100vh - 290px), 520px);
 				min-height: 280px;
-				margin: 0 !important;
+				margin: 0;
 				padding: 38px 14px 38px;
-				border: none !important;
+				border: none;
 				border-radius: 10px;
 				background: #fafafa;
 				display: flex;
@@ -104,7 +107,7 @@
 					grid-template-columns: 1fr;
 				}
 				.image_placeholder {
-					height: 360px !important;
+					height: 360px;
 				}
 		}
 
@@ -226,7 +229,7 @@
 		height: 100%;
 	}
 	.preview-area h1{
-		color : red !important;
+		color : red;
 	}
 
 }

@@ -36,6 +36,11 @@ use EnableMediaReplace\Model\Bulk\BulkImage;
  * `filter_action` field for the value to count, so a plain link such as
  * the finished panel's "View in Media Library" (getUrl()) filters as well.
  *
+ * The `emr/feature/bulk` filter (EnableMediaReplacePlugin::isBulkEnabled())
+ * switches all of it off: no dropdown in the list, the grid or the media
+ * modal, and the query argument filters nothing. It is read when each hook
+ * runs, so register() hooks the same either way.
+ *
  * Lifecycle: getInstance() singleton; EnableMediaReplacePlugin::plugin_actions()
  * calls register() for users who may upload files.
  *
@@ -105,12 +110,15 @@ class MediaLibraryFilterController
 
 	/**
 	 * Prints the dropdown in the list view's toolbar (`restrict_manage_posts`),
-	 * on the upload screen only.
+	 * on the upload screen only, and not when Bulk Enhance is switched off.
 	 *
 	 * @return void
 	 */
 	public function addFilterDropdown()
 	{
+		if (false === \emr()->isBulkEnabled()) {
+			return;
+		}
 		$screen = function_exists('get_current_screen') ? get_current_screen() : null;
 		if (null === $screen || 'upload' !== $screen->base) {
 			return;
@@ -146,7 +154,8 @@ class MediaLibraryFilterController
 
 	/**
 	 * `pre_get_posts`: on the Media Library page and the grid's AJAX request,
-	 * attaches the WHERE clause when an operation is selected.
+	 * attaches the WHERE clause when an operation is selected. Nothing is
+	 * filtered when Bulk Enhance is switched off.
 	 *
 	 * @param \WP_Query $query
 	 * @return \WP_Query
@@ -155,6 +164,9 @@ class MediaLibraryFilterController
 	{
 		global $pagenow;
 
+		if (false === \emr()->isBulkEnabled()) {
+			return $query;
+		}
 		if (empty($query->query_vars['post_type']) || 'attachment' !== $query->query_vars['post_type']) {
 			return $query;
 		}
@@ -193,12 +205,16 @@ class MediaLibraryFilterController
 
 	/**
 	 * `wp_enqueue_media`: the grid and media modal dropdown (js/emr-media-filter.js),
-	 * with the options localized as `emrMediaFilter`.
+	 * with the options localized as `emrMediaFilter`. Not enqueued when Bulk
+	 * Enhance is switched off.
 	 *
 	 * @return void
 	 */
 	public function enqueueGridFilter()
 	{
+		if (false === \emr()->isBulkEnabled()) {
+			return;
+		}
 		wp_enqueue_script('emr_media_filter', plugins_url('js/emr-media-filter.js', EMR_ROOT_FILE), array('media-views'), EMR_VERSION, true);
 		wp_localize_script('emr_media_filter', 'emrMediaFilter', array(
 			'queryVar' => self::QUERY_VAR,

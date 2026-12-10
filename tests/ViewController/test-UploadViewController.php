@@ -12,8 +12,10 @@
  *
  * load() can go as far as getUpload() in-process: is_uploaded_file() is
  * false for every file a test can create, so the furthest point is
- * ERROR_UPLOAD_FAILED. The successful run (ReplaceController::run(),
- * updateSettings(), viewSuccess()) is covered by the integration phase.
+ * ERROR_UPLOAD_FAILED. With the replaced getUpload() it goes on to
+ * ReplaceController::run(); the run that fails is tested here. The
+ * successful run (ReplaceController::run(), updateSettings(),
+ * viewSuccess()) is covered by the integration phase.
  *
  * Snapshot/restore: the current user, $_GET / $_POST / $_REQUEST / $_FILES,
  * the `enable_media_replace` option, ViewController::$viewsLoaded and
@@ -371,6 +373,38 @@ class UploadViewControllerTest extends WP_UnitTestCase {
 		$this->assertNull( get_option( self::OPTION, null ), 'No settings saved on failure.' );
 	}
 
+	/**
+	 * When ReplaceController::run() returns false (here: the uploaded file
+	 * is gone when run() copies it), load() ends on the error screen with the
+	 * controller's error instead of returning without a screen: no success,
+	 * no settings saved, and the attachment keeps its file.
+	 */
+	public function test_load_shows_the_replace_controllers_error_when_run_returns_false() {
+		$id       = $this->upload();
+		$file     = get_attached_file( $id );
+		$original = md5_file( $file );
+		$missing  = get_temp_dir() . 'emr-missing-upload-' . wp_generate_password( 8, false, false );
+		$this->assertFileDoesNotExist( $missing, 'Precondition: there is no uploaded file to copy.' );
+		$this->valid_post( $id );
+		$_POST['replace_type']      = 'replace';
+		$_POST['timestamp_replace'] = '2';
+		$controller                 = new EMR_TestUploadViewController();
+		$controller->fakeUpload     = array( $missing, wp_basename( $file ) );
+
+		$exit = $this->load_exit( $controller );
+
+		$this->assertSame( 'error', $exit->template );
+		$this->assertSame( ReplaceController::ERROR_COPY_FAILED, $exit->getCode() );
+		$this->assertSame( 22, $controller->lastError, 'The code is the controller\'s, as an integer.' );
+		$this->assertSame( array(), $controller->lastErrorData, 'With the controller\'s error data.' );
+		$this->assertSame( 1, $controller->errorCalls );
+		$this->assertFalse( $controller->successCalled );
+		$this->assertSame( 'Copying replacement file to destination failed', $controller->getView()->errorMessage );
+		$this->assertNull( get_option( self::OPTION, null ), 'No settings saved on failure.' );
+		$this->assertFileExists( $file, 'The attachment keeps its file.' );
+		$this->assertSame( $original, md5_file( $file ) );
+	}
+
 	public function test_load_author_on_own_attachment_passes_the_permission_check() {
 		$author = $this->user( 'author' );
 		$id     = $this->upload( $author );
@@ -717,8 +751,10 @@ class UploadViewControllerTest extends WP_UnitTestCase {
 	/**
 	 * getUpload() reads the error a `wp_handle_upload_prefilter` callback
 	 * set the way core's _wp_handle_upload() does: a non-numeric, non-empty
-	 * `error` of the filtered array ends in ERROR_UPDATE_FAILED. The numeric
-	 * 0 PHP writes for a good upload does not count.
+	 * `error` of the filtered array ends in ERROR_UPDATE_FAILED, with that
+	 * error (from the plugin or theme that set it) in the `description` of
+	 * the error data. The numeric 0 PHP writes for a good upload does not
+	 * count.
 	 */
 	public function test_get_upload_checks_the_prefilter_error_as_core_does() {
 		list( $variables, $compact ) = $this->getUploadSource();
@@ -728,7 +764,7 @@ class UploadViewControllerTest extends WP_UnitTestCase {
 		$this->assertSame( 0, substr_count( $compact, "['userfile']['error']" ), 'The filtered array is the userfile entry itself.' );
 		$this->assertSame(
 			1,
-			substr_count( $compact, "if(isset(\$uploadFileArray['error'])&&!is_numeric(\$uploadFileArray['error'])&&\$uploadFileArray['error']){\$this->viewError(self::ERROR_UPDATE_FAILED);}" )
+			substr_count( $compact, "if(isset(\$uploadFileArray['error'])&&!is_numeric(\$uploadFileArray['error'])&&\$uploadFileArray['error']){\$errorArgs=['description'=>sprintf(__('Handle upload filter reported error. This might be caused by other plugins or themes : %s','enable-media-replace'),\$uploadFileArray['error'])];\$this->viewError(self::ERROR_UPDATE_FAILED,\$errorArgs);}" )
 		);
 	}
 

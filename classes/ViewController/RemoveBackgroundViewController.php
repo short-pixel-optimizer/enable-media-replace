@@ -168,8 +168,9 @@ class RemoveBackGroundViewController extends \EnableMediaReplace\ViewController
 	 *    ReplaceController::getFormatChangeParams() switches to search-replace: the file
 	 *    takes the `.png` name, the references to the old URLs are rewritten and the post
 	 *    title stays.
-	 * 5. viewError() with the controller's last error when setupParams() fails (without the
-	 *    error data); viewSuccess() when run() returns true.
+	 * 5. viewError() with the controller's last error and error data when setupParams()
+	 *    fails; viewSuccess() when run() returns true, else viewError() with the
+	 *    controller's last error and error data.
 	 *
 	 * @uses ReplaceController::MODE_REPLACE
 	 * @uses ReplaceController::TIME_UPDATEMODIFIED
@@ -248,13 +249,22 @@ class RemoveBackGroundViewController extends \EnableMediaReplace\ViewController
 		 if (false === $check)
 		 {
 				$error = $replaceController->returnLastError();
-				$this->viewError($error);
+				$data = $replaceController->returnLastErrorData();
+
+				$this->viewError($error, $data);
 		 }
 
 		 $result = $replaceController->run();
 		 if (true == $result)
 		 {
 				$this->viewSuccess();
+		 }
+		 else 
+		 {
+				$error = $replaceController->returnLastError();
+				$data = $replaceController->returnLastErrorData();
+
+				$this->viewError($error, $data);
 		 }
 
 	}

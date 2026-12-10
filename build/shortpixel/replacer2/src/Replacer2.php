@@ -515,7 +515,15 @@ class Replacer2
 	 *   unserializes to another serialized string (serialized twice) has its
 	 *   inner layer walked as well, so both layers keep valid lengths. A
 	 *   string that looks serialized but does not unserialize (a wrong
-	 *   length) is returned unchanged.
+	 *   length) is returned unchanged. A serialized value that holds the
+	 *   escaped-string token `S:N:"` anywhere is returned unchanged without
+	 *   being unserialized: unserialize() decodes its `\XX` escapes into
+	 *   characters (`<`, `>`) that are not in the stored bytes, and
+	 *   serialize() would write them back raw; serialize() itself never
+	 *   writes that form. When the walk replaces nothing, the original
+	 *   serialized string is returned byte for byte (compared with what
+	 *   serialize() writes for the value before the walk), so a value
+	 *   without a match is never re-encoded.
 	 * - JSON document (a string that decodes to an array or object, see
 	 *   isJSON()): decoded with json_decode() into objects
 	 *   and arrays, processed as such and encoded back at the same level
@@ -596,11 +604,18 @@ class Replacer2
 			$this->setReplaceSettings([]);
 		}
 
-		$was_unserialized = false; 
+		$was_unserialized = false;
+		$serialized_before = null;
 
 		if (true === is_serialized($content)) {
 
-			// Only allow stdClass which can't have magic methods. 
+			// The escaped-string form S:N:"\3c..." decodes to characters that are not in the stored bytes; serialize() never writes it, so a value holding it is left as it is.
+			if (1 === preg_match('/S:\d+:"/', $content)) {
+				Log::addWarn('Replacer: serialized value holds an escaped string (S:), left unchanged');
+				return $raw_content;
+			}
+
+			// Only allow stdClass which can't have magic methods.
 			//$args = array('allowed_classes' => false);
 			$args = array('allowed_classes' => array('stdClass'));
 
@@ -618,6 +633,9 @@ class Replacer2
 			if (true === $this->checkIncomplete($content)) {
 				return $raw_content;
 			}
+
+			// Taken before the walk, which changes objects in place: the value as serialize() writes it when nothing is replaced.
+			$serialized_before = serialize($content);
 		}
 
 		$isJson = $this->isJSON($content);
@@ -690,6 +708,11 @@ class Replacer2
 		elseif (true === $was_unserialized)
 		{
 			 $content = serialize($content);
+			 // Nothing replaced: the stored bytes come back as they were, never in a re-encoded form.
+			 if ($content === $serialized_before)
+			 {
+				 $content = $raw_content;
+			 }
 		}
 		 elseif (
 			$this->replace_settings['replace_no_serialize'] === false &&
