@@ -12,18 +12,26 @@
  * post_title). A replace swaps the picture, so both describe an image that
  * no longer exists. SPIO reacts on EMR's two contract hooks:
  *
- *   - `wp_handle_replace`, before the swap: SPIO deletes the AI record with
- *     its optimisation data;
+ *   - `wp_handle_replace`, before the swap: SPIO undoes the AI texts as its
+ *     Undo button does (a field that still holds the generated text gets the
+ *     value it had before the AI ran) and deletes the AI record with its
+ *     optimisation data;
  *   - `enable-media-replace-upload-done`, after the swap: with SPIO's
  *     "auto AI" setting on, SPIO queues a new AI request for the attachment
  *     (`handleAiReplaceEnqueue`), chained behind the optimisation when
  *     auto-optimise is on too.
  *
- * The texts in the WordPress fields stay: EMR leaves them in a plain replace
- * and SPIO does not empty them. The new AI request overwrites them, unless
- * SPIO's "preserve existing data" setting (`aiPreserve`) is on: SPIO then
- * takes the old image's AI texts for content to keep (see the two pinned
- * tests at the end).
+ * So after a replace the fields hold what they held before the AI ran (in
+ * these tests: no alt text, caption or description, and the title WordPress
+ * made from the file name), and the new AI request finds nothing of the old
+ * image to keep, also with SPIO's "preserve existing data" setting
+ * (`aiPreserve`) on (see the two tests at the end).
+ *
+ * SPIO's undo renders one of its views, which creates SPIO's API key
+ * controller; without a key that controller redirects a first-time
+ * installation to SPIO's settings and ends the request. The test install was
+ * never set up, so set_up() marks that first-time redirect as done
+ * (`redirectedSettings`), the state of every site that has AI data.
  *
  * The AI record is seeded through SPIO's own AiDataModel::handleNewData(),
  * the method that stores an API answer. As in test-CompatShortPixel.php, the
@@ -57,6 +65,9 @@ class CompatShortPixelAiTest extends EMR_IntegrationTestCase {
 	/** @var bool|null SPIO's is_autoprocess flag before the test. */
 	private $savedAutoprocess = null;
 
+	/** @var mixed SPIO's redirectedSettings setting before the test. */
+	private $savedRedirected = null;
+
 	/** @var int[] Attachments that got an AI record in the test. */
 	private $aiAttachments = array();
 
@@ -76,6 +87,10 @@ class CompatShortPixelAiTest extends EMR_IntegrationTestCase {
 			$this->savedSettings[ $name ] = $settings->$name;
 		}
 		$this->savedAutoprocess = \wpSPIO()->env()->is_autoprocess;
+
+		// SPIO's first-time redirect is behind it, as on a site that has AI data (see the file header).
+		$this->savedRedirected        = $settings->redirectedSettings;
+		$settings->redirectedSettings = 2;
 
 		// The AI feature on, the four text fields generated, no file rename.
 		$settings->enable_ai          = true;
@@ -103,6 +118,7 @@ class CompatShortPixelAiTest extends EMR_IntegrationTestCase {
 			$settings->$name = $value;
 		}
 		$this->savedSettings             = array();
+		$settings->redirectedSettings    = $this->savedRedirected;
 		\wpSPIO()->env()->is_autoprocess = $this->savedAutoprocess;
 		parent::tear_down();
 	}
@@ -195,6 +211,16 @@ class CompatShortPixelAiTest extends EMR_IntegrationTestCase {
 	private function uploadWithAiData( string $name ): int {
 		$id                    = $this->uploadJpeg( $name . '.jpg', 640, 480 );
 		$this->aiAttachments[] = $id;
+		$this->assertSame(
+			array(
+				'alt'         => '',
+				'caption'     => '',
+				'description' => '',
+				'title'       => $name,
+			),
+			$this->seoFields( $id ),
+			'Precondition: before the AI runs the fields are empty and the title is the file name.'
+		);
 
 		\ShortPixel\Model\AiDataModel::getModelByAttachment( $id )->handleNewData(
 			array(
@@ -310,15 +336,15 @@ class CompatShortPixelAiTest extends EMR_IntegrationTestCase {
 	}
 
 	/**
-	 * What stays after the replace, with auto AI off: the texts in the
-	 * WordPress fields. A plain replace keeps all four; SPIO removes its
-	 * record only and does not put the pre-AI values back (they belonged to
-	 * the old picture as well). Nothing is queued.
+	 * What is left after the replace, with auto AI off: SPIO put back what
+	 * the four fields held before the AI ran, so none of them describes the
+	 * old picture any more. Nothing is queued.
 	 */
-	public function test_replace_with_auto_ai_off_keeps_the_field_texts_and_queues_nothing() {
+	public function test_replace_with_auto_ai_off_restores_the_field_texts_from_before_the_ai_and_queues_nothing() {
 		$admin = \ShortPixel\Controller\AdminController::getInstance();
 		$this->assertFalse( has_action( 'enable-media-replace-upload-done', array( $admin, 'handleAiReplaceEnqueue' ) ), 'Precondition: SPIO does not listen for an AI request.' );
-		$id = $this->uploadWithAiData( 'emr-ai-manual-' . $this->token() );
+		$name = 'emr-ai-manual-' . $this->token();
+		$id   = $this->uploadWithAiData( $name );
 
 		$this->addHook( 'enable-media-replace-upload-done', $this->record( 'upload_done' ), 9, 3 );
 		$this->replaceMode( $id, $this->tmpJpeg( 640, 480, array( 200, 40, 40 ) ) );
@@ -326,22 +352,23 @@ class CompatShortPixelAiTest extends EMR_IntegrationTestCase {
 		$this->assertSame( array( 'upload_done' ), $this->eventNames(), 'EMR fired the contract hook once.' );
 		$this->assertSame(
 			array(
-				'alt'         => self::OLD_ALT,
-				'caption'     => self::OLD_CAPTION,
-				'description' => self::OLD_DESCRIPTION,
-				'title'       => self::OLD_TITLE,
+				'alt'         => '',
+				'caption'     => '',
+				'description' => '',
+				'title'       => $name,
 			),
 			$this->seoFields( $id ),
-			'The four fields still hold the texts generated for the old image.'
+			'The four fields hold what they held before the AI ran.'
 		);
 		$this->assertNull( $this->queuedItem( $id ), 'SPIO queued nothing for the attachment.' );
 	}
 
 	/**
 	 * A replace-and-search writes the new file's name into the title (EMR's
-	 * own behaviour); the alt text, caption and description stay.
+	 * own behaviour); the alt text, caption and description are the ones from
+	 * before the AI ran.
 	 */
-	public function test_search_replace_resets_the_title_and_keeps_the_other_ai_texts() {
+	public function test_search_replace_resets_the_title_and_restores_the_other_texts_from_before_the_ai() {
 		$name = 'emr-ai-title-' . $this->token();
 		$id   = $this->uploadWithAiData( $name );
 
@@ -349,13 +376,13 @@ class CompatShortPixelAiTest extends EMR_IntegrationTestCase {
 
 		$this->assertSame(
 			array(
-				'alt'         => self::OLD_ALT,
-				'caption'     => self::OLD_CAPTION,
-				'description' => self::OLD_DESCRIPTION,
+				'alt'         => '',
+				'caption'     => '',
+				'description' => '',
 				'title'       => $name . '-new',
 			),
 			$this->seoFields( $id ),
-			'The title is the new file name; the other three fields keep the old texts.'
+			'The title is the new file name; the other three fields hold what they held before the AI ran.'
 		);
 	}
 
@@ -432,33 +459,17 @@ class CompatShortPixelAiTest extends EMR_IntegrationTestCase {
 	}
 
 	// -------------------------------------------------------------------
-	// "Preserve existing data": the old AI texts block the new request
+	// "Preserve existing data": the old AI texts do not block the new request
 	// -------------------------------------------------------------------
 
 	/**
-	 * Pins a defect in the interplay with SPIO's "preserve existing data"
-	 * setting (`aiPreserve`). After a replace-and-search with auto AI on, the
-	 * alt text, caption and description still hold the AI texts of the OLD
-	 * image; SPIO deleted its record of having generated them, takes them
-	 * for content to preserve, and asks the API for a new title only (EMR
-	 * reset the title to the file name, which SPIO never preserves). The
-	 * attachment ends with a title for the new picture and three texts that
-	 * describe the replaced one, and no AI record to undo them with.
-	 *
-	 * @todo On a replace, the fields that still hold SPIO's generated values
-	 *       should not count as existing content: SPIO's `wp_handle_replace`
-	 *       listener (AdminController::handleReplaceHook(), through
-	 *       MediaLibraryModel::onDelete()) could empty the fields whose value
-	 *       equals the record's generated value before it deletes the record,
-	 *       or AiDataModel::getOptimizeData() could skip the preserve check
-	 *       for a request that follows a replace.
-	 *
-	 * The fix is recognised when the queued request asks for all four fields
-	 * (or the three fields are empty after the replace): this test then
-	 * fails on the requested fields and flips to the regular expectation of
-	 * test_search_replace_with_auto_ai_on_queues_an_ai_request_for_all_four_fields.
+	 * With SPIO's "preserve existing data" setting (`aiPreserve`) and auto AI
+	 * on, a replace-and-search still ends with an AI request for all four
+	 * fields: SPIO emptied the alt text, caption and description of the old
+	 * image before the replace, so there is nothing to preserve, and EMR set
+	 * the title to the file name, which SPIO never preserves.
 	 */
-	public function test_search_replace_with_preserve_on_requests_a_new_title_only_pinned_for_deferred_fix() {
+	public function test_search_replace_with_preserve_on_queues_an_ai_request_for_all_four_fields() {
 		\wpSPIO()->settings()->aiPreserve = true;
 		$this->setSpioAuto( true, false );
 		$name = 'emr-ai-preserve-search-' . $this->token();
@@ -466,74 +477,78 @@ class CompatShortPixelAiTest extends EMR_IntegrationTestCase {
 
 		$this->searchReplaceMode( $id, $this->tmpJpeg( 640, 480, array( 200, 40, 40 ) ), $name . '-new.jpg' );
 
-		$this->assertSame( 0, $this->aiRecordCount( $id ), 'Precondition: SPIO deleted the AI record.' );
+		$this->assertSame( 0, $this->aiRecordCount( $id ), 'SPIO deleted the AI record.' );
 		$this->assertSame(
 			array(
-				'alt'         => self::OLD_ALT,
-				'caption'     => self::OLD_CAPTION,
-				'description' => self::OLD_DESCRIPTION,
+				'alt'         => '',
+				'caption'     => '',
+				'description' => '',
 				'title'       => $name . '-new',
 			),
 			$this->seoFields( $id ),
-			'Precondition: three fields hold the old AI texts, the title is the new file name.'
+			'No field holds a text of the old image; the title is the new file name.'
 		);
 
 		$item = $this->queuedItem( $id );
 		$this->assertIsArray( $item, 'SPIO queued the replaced attachment.' );
 		$this->assertSame( 'requestAlt', $item['action'], 'The queued action is the AI request.' );
-		$this->assertSame( array( 'title' ), $this->requestedFields( $item ), 'Defect: the request asks for the title only.' );
+		$this->assertSame( array( 'alt', 'caption', 'image_description', 'title' ), $this->requestedFields( $item ), 'The request asks for all four fields.' );
 		$this->assertSame(
 			array(
-				'alt'         => \ShortPixel\Model\AiDataModel::F_STATUS_PREVENTOVERRIDE,
-				'caption'     => \ShortPixel\Model\AiDataModel::F_STATUS_PREVENTOVERRIDE,
-				'description' => \ShortPixel\Model\AiDataModel::F_STATUS_PREVENTOVERRIDE,
+				'alt'         => \ShortPixel\Model\AiDataModel::F_STATUS_OK,
+				'caption'     => \ShortPixel\Model\AiDataModel::F_STATUS_OK,
+				'description' => \ShortPixel\Model\AiDataModel::F_STATUS_OK,
 				'filename'    => \ShortPixel\Model\AiDataModel::F_STATUS_EXCLUDESETTING,
 				'post_title'  => \ShortPixel\Model\AiDataModel::F_STATUS_OK,
 			),
 			$this->fieldStatuses( $item ),
-			'Defect: SPIO preserves the old image\'s AI texts as if they were existing content.'
+			'SPIO marks the four fields as to be generated; the file name is off by setting.'
 		);
 	}
 
 	/**
-	 * Pins the same defect for a plain replace, where it is complete: EMR
-	 * keeps the title too, so with "preserve existing data" on all four
-	 * fields count as existing content, SPIO finds nothing to generate and
-	 * queues no AI request at all, auto AI or not. The attachment keeps the
-	 * four texts of the replaced image.
-	 *
-	 * @todo See test_search_replace_with_preserve_on_requests_a_new_title_only_pinned_for_deferred_fix.
-	 *
-	 * The fix is recognised when the replaced attachment is queued with a
-	 * `requestAlt` for all four fields: this test then fails on the empty
-	 * queue.
+	 * The same for a plain replace with "preserve existing data" on: the
+	 * four fields are back to what they held before the AI ran, the title
+	 * being the file name again, and SPIO queues an AI request for all four.
 	 */
-	public function test_replace_with_preserve_on_queues_no_ai_request_pinned_for_deferred_fix() {
+	public function test_replace_with_preserve_on_queues_an_ai_request_for_all_four_fields() {
 		\wpSPIO()->settings()->aiPreserve = true;
 		$this->setSpioAuto( true, false );
 		$admin = \ShortPixel\Controller\AdminController::getInstance();
 		$this->assertSame( 10, has_action( 'enable-media-replace-upload-done', array( $admin, 'handleAiReplaceEnqueue' ) ), 'Precondition: SPIO listens for an AI request.' );
-		$id = $this->uploadWithAiData( 'emr-ai-preserve-' . $this->token() );
+		$name = 'emr-ai-preserve-' . $this->token();
+		$id   = $this->uploadWithAiData( $name );
 
 		$this->addHook( 'enable-media-replace-upload-done', $this->record( 'upload_done' ), 9, 3 );
 		$this->replaceMode( $id, $this->tmpJpeg( 640, 480, array( 200, 40, 40 ) ) );
 
-		$this->assertSame( array( 'upload_done' ), $this->eventNames(), 'Precondition: EMR fired the contract hook once.' );
-		$this->assertSame( 0, $this->aiRecordCount( $id ), 'Precondition: SPIO deleted the AI record.' );
+		$this->assertSame( array( 'upload_done' ), $this->eventNames(), 'EMR fired the contract hook once.' );
+		$this->assertSame( 0, $this->aiRecordCount( $id ), 'SPIO deleted the AI record.' );
 		$this->assertSame(
 			array(
-				'alt'         => self::OLD_ALT,
-				'caption'     => self::OLD_CAPTION,
-				'description' => self::OLD_DESCRIPTION,
-				'title'       => self::OLD_TITLE,
+				'alt'         => '',
+				'caption'     => '',
+				'description' => '',
+				'title'       => $name,
 			),
 			$this->seoFields( $id ),
-			'The four fields still hold the texts generated for the old image.'
+			'The four fields hold what they held before the AI ran.'
 		);
-		$this->assertNull( $this->queuedItem( $id ), 'Defect: SPIO queued no AI request for the replaced attachment.' );
 
-		$model = new \ShortPixel\Model\AiDataModel( $id );
-		$this->assertFalse( $model->isProcessable(), 'Defect: SPIO finds nothing to generate.' );
-		$this->assertSame( \ShortPixel\Model\AiDataModel::P_NOJOB, $model->getProcessableReason( true ), 'The reason is "no fields to generate", not an existing record.' );
+		$item = $this->queuedItem( $id );
+		$this->assertIsArray( $item, 'SPIO queued the replaced attachment.' );
+		$this->assertSame( 'requestAlt', $item['action'], 'The queued action is the AI request.' );
+		$this->assertSame( array( 'alt', 'caption', 'image_description', 'title' ), $this->requestedFields( $item ), 'The request asks for all four fields.' );
+		$this->assertSame(
+			array(
+				'alt'         => \ShortPixel\Model\AiDataModel::F_STATUS_OK,
+				'caption'     => \ShortPixel\Model\AiDataModel::F_STATUS_OK,
+				'description' => \ShortPixel\Model\AiDataModel::F_STATUS_OK,
+				'filename'    => \ShortPixel\Model\AiDataModel::F_STATUS_EXCLUDESETTING,
+				'post_title'  => \ShortPixel\Model\AiDataModel::F_STATUS_OK,
+			),
+			$this->fieldStatuses( $item ),
+			'SPIO marks the four fields as to be generated; the file name is off by setting.'
+		);
 	}
 }
