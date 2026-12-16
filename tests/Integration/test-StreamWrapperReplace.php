@@ -16,14 +16,14 @@
  * as UploadViewController::load() calls them. The remove background and
  * upscale screens and the bulk apply their results through the same run().
  *
- * What the pinned tests describe: run() copies the upload next to the
- * target under a temporary name (that works, the source is a local file),
+ * run() copies the upload next to the target under a temporary name,
  * removes the current file and its sizes, and then moves the temporary copy
- * to the target. The filesystem module takes a path with `://` for a remote
- * file that does not exist (tests/Modules/test-FileSystemStreamWrapper.php),
- * so it refuses the move: the replace fails after the current files are
- * gone. The regular tests at the end show the same replaces succeeding once
- * the module is told, through a filter, that the files are there.
+ * to the target. The filesystem module checks a path on a registered wrapper
+ * with PHP's file functions (tests/Modules/test-FileSystemStreamWrapper.php),
+ * so every step works through the wrapper: "just replace", "use the new file
+ * name", a new folder (existing or not), a document, and the backup of the
+ * bulk. The tests at the end show that a host which already answers one of
+ * the module's filters for its wrapper keeps working.
  *
  * Cleanup: the wrapper's root is a temporary folder of the flow helpers,
  * removed in tear_down(); the wrapper stays registered until the base class
@@ -185,21 +185,12 @@ class StreamWrapperReplaceTest extends EMR_IntegrationTestCase {
 		return array( $result, $messages );
 	}
 
-	/** Asserts the folder holds one staged upload and nothing else; returns its name. */
-	private function assertOnlyTheStagedUpload( $folder, $md5 ) {
-		$names = $this->namesIn( $folder );
-		$this->assertCount( 1, $names, 'One file is left in the folder: ' . implode( ', ', $names ) );
-		$this->assertMatchesRegularExpression( '/^\.emr-replace-[0-9a-f]+\.tmp$/', $names[0], 'It is the staged upload.' );
-		$this->assertSame( $md5, md5_file( $this->disk( $folder . '/' . $names[0] ) ), 'It holds the uploaded bytes.' );
-		return $names[0];
-	}
-
 	// ---------------------------------------------------------------------
-	// Pinned defects.
+	// Replaces on the wrapper.
 	// ---------------------------------------------------------------------
 
 	/** The replaces of the form: array( kind ). */
-	public function replacesThatLoseTheFile() {
+	public function replacesOfTheForm() {
 		return array(
 			'an image, same file name'   => array( 'replace' ),
 			'an image, new file name'    => array( 'rename' ),
@@ -208,70 +199,60 @@ class StreamWrapperReplaceTest extends EMR_IntegrationTestCase {
 	}
 
 	/**
-	 * Defect: on a stream wrapper every replace fails with ERROR_COPY_FAILED
-	 * ("Copying replacement file to destination failed") after the current
-	 * file and its sizes were deleted. run() stages the upload as
-	 * `.emr-replace-<id>.tmp` next to the target, calls removeCurrent(), and
-	 * FileModel::move() of the staged file is refused because the module
-	 * takes a `://` path for a file that does not exist. The staged file is
-	 * left behind, the attachment keeps the old file name and metadata, and
-	 * its file is gone. Same for "just replace the file", for "use the new
-	 * file name and update all links" and for a file that is not an image.
+	 * On a stream wrapper every replace of the form works: run() answers
+	 * true without an error, the attached file holds the uploaded bytes, the
+	 * old files are gone (unless the new file has the same name) and no
+	 * staged `.tmp` file is left.
 	 *
-	 * Fixed when run() returns true without an error, the target holds the
-	 * uploaded bytes and no `.tmp` file is left; see the regular tests at
-	 * the end of this class for the complete picture.
-	 *
-	 * @dataProvider replacesThatLoseTheFile
+	 * @dataProvider replacesOfTheForm
 	 */
-	public function test_a_replace_on_a_stream_wrapper_fails_after_deleting_the_current_files_pinned_for_deferred_fix( $kind ) {
+	public function test_a_replace_on_a_stream_wrapper_replaces_the_file( $kind ) {
+		$name = null;
 		if ( 'document' === $kind ) {
 			$file   = $this->documentOnTheWrapper();
-			$params = $this->flowParams( $file['id'], $this->tmpText( "the new text, longer\n" ), $file['name'] );
+			$name   = $file['name'];
+			$params = $this->flowParams( $file['id'], $this->tmpText( "the new text, longer\n" ), $name );
+			$expect = array( $name );
 		} elseif ( 'rename' === $kind ) {
 			$file   = $this->imageOnTheWrapper();
-			$params = $this->flowParams( $file['id'], $this->tmpJpeg( 200, 100 ), 'emr-renamed-' . $this->token() . '.jpg', array( 'replace_type' => 'replace_and_search' ) );
+			$base   = 'emr-renamed-' . $this->token();
+			$name   = $base . '.jpg';
+			$params = $this->flowParams( $file['id'], $this->tmpJpeg( 200, 100 ), $name, array( 'replace_type' => 'replace_and_search' ) );
+			$expect = array( $base . '-150x100.jpg', $name );
 		} else {
 			$file   = $this->imageOnTheWrapper();
+			$name   = $file['name'];
 			$params = $this->flowParams( $file['id'], $this->tmpJpeg( 200, 100 ), 'upload.jpg' );
+			$expect = array( $file['base'] . '-150x100.jpg', $name );
 		}
-		$metadata = wp_get_attachment_metadata( $file['id'] );
 
 		$run = $this->attempt( $file['id'], $params );
 
-		$this->assertFalse( $run['result'] );
-		$this->assertSame( ReplaceController::ERROR_COPY_FAILED, $run['error'] );
-		$this->assertSame( 22, $run['error'] );
-
-		// The current files are gone; the upload is there, under its temporary name.
-		foreach ( $file['files'] as $name ) {
-			$this->assertFileDoesNotExist( $this->disk( $this->month . '/' . $name ) );
+		$this->assertTrue( $run['result'] );
+		$this->assertNull( $run['error'] );
+		$this->assertSame( $expect, $this->namesIn( $this->month ), 'The new file (and its size); the old files and the staged upload are gone.' );
+		$this->assertSame( $run['upload_md5'], md5_file( $this->disk( $this->month . '/' . $name ) ) );
+		$this->assertSame( $this->month . '/' . $name, get_attached_file( $file['id'] ) );
+		if ( 'document' !== $kind ) {
+			$this->assertSame( 200, wp_get_attachment_metadata( $file['id'] )['width'], 'The metadata is the one of the new image.' );
 		}
-		$this->assertOnlyTheStagedUpload( $this->month, $run['upload_md5'] );
-
-		// The attachment still names the file that is no longer there.
-		$attached = get_attached_file( $file['id'] );
-		$this->assertSame( $this->month . '/' . $file['name'], $attached );
-		$this->assertFalse( file_exists( $attached ) );
-		$this->assertSame( $metadata, wp_get_attachment_metadata( $file['id'] ), 'The metadata is the one of the deleted file.' );
 	}
 
 	/**
-	 * Defect: the same loss when the replace moves the file to another
-	 * folder of the uploads that exists: the staged upload is left in the
-	 * new folder, the current files are deleted from the old one.
-	 *
-	 * Fixed when run() returns true and the new folder holds the image.
+	 * A replace that moves the file to another folder of the uploads that
+	 * exists: the new folder holds the image and its size, the old folder is
+	 * empty, the attachment points to the new file.
 	 */
-	public function test_a_replace_into_another_existing_folder_on_a_stream_wrapper_fails_after_deleting_the_current_files_pinned_for_deferred_fix() {
+	public function test_a_replace_into_another_existing_folder_on_a_stream_wrapper_moves_the_file() {
 		$file   = $this->imageOnTheWrapper();
 		$folder = self::BASEDIR . '/2032/06';
 		$this->assertTrue( wp_mkdir_p( $folder ), 'Precondition: the new folder exists.' );
+		$base = 'emr-moved-' . $this->token();
 
 		$params = $this->flowParams(
 			$file['id'],
 			$this->tmpJpeg( 200, 100 ),
-			'emr-moved-' . $this->token() . '.jpg',
+			$base . '.jpg',
 			array(
 				'replace_type' => 'replace_and_search',
 				'new_location' => true,
@@ -280,35 +261,29 @@ class StreamWrapperReplaceTest extends EMR_IntegrationTestCase {
 		);
 		$run    = $this->attempt( $file['id'], $params );
 
-		$this->assertFalse( $run['result'] );
-		$this->assertSame( ReplaceController::ERROR_COPY_FAILED, $run['error'] );
-		$this->assertSame( array(), $this->namesIn( $this->month ), 'The current files are gone.' );
-		$this->assertOnlyTheStagedUpload( $folder, $run['upload_md5'] );
-		$this->assertFalse( file_exists( get_attached_file( $file['id'] ) ) );
+		$this->assertTrue( $run['result'] );
+		$this->assertNull( $run['error'] );
+		$this->assertSame( array(), $this->namesIn( $this->month ), 'The current files are gone from the old folder.' );
+		$this->assertSame( array( $base . '-150x100.jpg', $base . '.jpg' ), $this->namesIn( $folder ), 'The new image and its size; no staged upload.' );
+		$this->assertSame( $run['upload_md5'], md5_file( $this->disk( $folder . '/' . $base . '.jpg' ) ) );
+		$this->assertSame( $folder . '/' . $base . '.jpg', get_attached_file( $file['id'] ) );
 	}
 
 	/**
-	 * Defect: a replace into a folder of the uploads that does not exist yet
-	 * fails on a stream wrapper with real folders, because the module takes
-	 * every `://` folder for existing: DirectoryModel::check() does not
-	 * create it and raises a PHP warning on the way (it asks the missing
-	 * parent for its permissions), and the copy into the missing folder then
-	 * fails. Here nothing is lost: the copy fails before removeCurrent().
-	 * On a wrapper where folders need not be created (object storage) the
-	 * copy succeeds and the replace ends as in the test above.
-	 *
-	 * Fixed when the folder is created, run() returns true and no warning
-	 * is raised.
+	 * A replace into a folder of the uploads that does not exist yet: the
+	 * folder is created through the wrapper, without a PHP warning, and holds
+	 * the new image.
 	 */
-	public function test_a_replace_into_a_missing_folder_on_a_stream_wrapper_does_not_create_the_folder_pinned_for_deferred_fix() {
+	public function test_a_replace_into_a_missing_folder_on_a_stream_wrapper_creates_the_folder() {
 		$file   = $this->imageOnTheWrapper();
 		$folder = self::BASEDIR . '/2031/05';
 		$this->assertFalse( is_dir( $folder ), 'Precondition: the new folder does not exist.' );
+		$base = 'emr-moved-' . $this->token();
 
 		$params = $this->flowParams(
 			$file['id'],
 			$this->tmpJpeg( 200, 100 ),
-			'emr-moved-' . $this->token() . '.jpg',
+			$base . '.jpg',
 			array(
 				'replace_type' => 'replace_and_search',
 				'new_location' => true,
@@ -322,38 +297,42 @@ class StreamWrapperReplaceTest extends EMR_IntegrationTestCase {
 			}
 		);
 
-		$this->assertFalse( $run['result'] );
-		$this->assertSame( ReplaceController::ERROR_COPY_FAILED, $run['error'] );
-		$this->assertContains( 'fileperms(): stat failed for ' . self::BASEDIR . '/2031/', $warnings );
-		$this->assertDirectoryDoesNotExist( $this->disk( $folder ) );
-		$this->assertSame( $file['files'], $this->namesIn( $this->month ), 'The current files are untouched.' );
-		$this->assertTrue( file_exists( get_attached_file( $file['id'] ) ) );
+		$this->assertTrue( $run['result'] );
+		$this->assertNull( $run['error'] );
+		$this->assertSame( array(), $warnings );
+		$this->assertDirectoryExists( $this->disk( $folder ) );
+		$this->assertSame( array( $base . '-150x100.jpg', $base . '.jpg' ), $this->namesIn( $folder ) );
+		$this->assertSame( array(), $this->namesIn( $this->month ), 'The current files are gone from the old folder.' );
+		$this->assertSame( $folder . '/' . $base . '.jpg', get_attached_file( $file['id'] ) );
 	}
 
 	/**
-	 * Defect: the bulk (Bulk Enhance) cannot back up an image that is on a
-	 * stream wrapper: BackupController::backup() answers false, because the
-	 * image's file counts as missing for the module, so no item of a bulk
-	 * run gets as far as the API result. Nothing is written or deleted.
-	 *
-	 * Fixed when backup() returns the relative backup path
-	 * (`<yyyy>/<mm>/<name>`) and the copy is in the backup folder.
+	 * The bulk (Bulk Enhance) backs up an image on a stream wrapper:
+	 * BackupController::backup() returns the relative backup path and the
+	 * copy is in the backup folder on the wrapper; the image is untouched.
 	 */
-	public function test_the_bulk_backup_refuses_an_image_on_a_stream_wrapper_pinned_for_deferred_fix() {
+	public function test_the_bulk_backup_copies_an_image_on_a_stream_wrapper() {
 		$file  = $this->imageOnTheWrapper();
 		$image = BulkImage::getById( $file['id'] );
 		$this->assertInstanceOf( BulkImage::class, $image, 'Precondition: the attachment is an image for the bulk.' );
-		$this->assertTrue( file_exists( get_attached_file( $file['id'] ) ), 'Precondition: PHP finds the image through the wrapper.' );
 		$this->assertSame( self::BASEDIR . '/EMR_Backups', untrailingslashit( BackupController::getBackupPath() ), 'Precondition: the backup folder is on the wrapper too.' );
+		$this->assertDirectoryDoesNotExist( $this->disk( self::BASEDIR . '/EMR_Backups' ), 'Precondition: no backup folder yet.' );
 
-		$this->assertFalse( $image->getFile()->exists() );
-		$this->assertFalse( BackupController::backup( $image ) );
-		$this->assertDirectoryDoesNotExist( $this->disk( self::BASEDIR . '/EMR_Backups' ) );
+		$this->assertTrue( $image->getFile()->exists() );
+		$backup = BackupController::backup( $image );
+
+		$subdir = ltrim( wp_upload_dir()['subdir'], '/' );
+		$this->assertSame( $subdir . '/' . $file['name'], $backup );
+		$this->assertSame(
+			md5_file( $this->disk( $this->month . '/' . $file['name'] ) ),
+			md5_file( $this->disk( self::BASEDIR . '/EMR_Backups/' . $backup ) ),
+			'The backup is a copy of the image.'
+		);
 		$this->assertSame( $file['files'], $this->namesIn( $this->month ), 'The image and its sizes are untouched.' );
 	}
 
 	// ---------------------------------------------------------------------
-	// What works: the module is told that the files are there.
+	// A host that answers one of the module's filters keeps working.
 	// ---------------------------------------------------------------------
 
 	/** The filters a host can answer: array( hook, callback name or callable, accepted args ). */

@@ -1061,6 +1061,13 @@ class FileModel
          return false;
      }
 
+     // Stream wrappers fail on restricted and they shouldn't. This is checked later when resolving by PHP. 
+     $fs = $this->getFS(); 
+     if ($fs->isStreamWrapperPath($path))
+     {
+       return false; 
+     }
+
      $restricted = true;
 
      // Resolve the path, or its nearest existing parent plus the missing part.

@@ -124,6 +124,15 @@ if ( ! class_exists( 'EMR_TestStreamWrapper', false ) ) {
 			return false;
 		}
 
+		/**
+		 * No file descriptor to hand out, as with the wrappers of object
+		 * storage. Without this method PHP warns when finfo_file() (through
+		 * wp_get_image_mime()) opens a file on the wrapper.
+		 */
+		public function stream_cast( $cast_as ) {
+			return false;
+		}
+
 		public function stream_metadata( $uri, $option, $value ) {
 			$path = self::path( $uri );
 			if ( STREAM_META_TOUCH === $option ) {

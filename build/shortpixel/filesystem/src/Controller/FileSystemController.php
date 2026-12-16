@@ -212,9 +212,6 @@ Class FileSystemController
 			$is_multi_site = (function_exists("is_multisite") && is_multisite()) ? true : false;
 	    $is_main_site = is_main_site();
 
-			//$is_multi_site = $this->env->is_multisite;
-			//$is_main_site =  $this->env->is_mainsite;
-
       // stolen from wp_get_attachment_url
       if ( ( $uploads = wp_get_upload_dir() ) && (false === $uploads['error'] || strlen(trim($uploads['error'])) == 0  )  ) {
             // Check that the upload base exists in the file location.
@@ -319,10 +316,29 @@ Class FileSystemController
       $is_neutralscheme = (substr($path, 0, 2) == '//') ? true : false; // when URL is relative like //wp-content/etc
       $has_urldots = (strpos($path, '://') !== false) ? true : false; // Like S3 offloads
 
+      // A registered stream wrapper that is not a web or PHP-internal one (vip://, s3://, gs://)
+      // is a file system: let PHP's file functions answer for it.
+      if (true === $this->isStreamWrapperPath($path))
+      {
+          return false;
+      }
+
       if ($is_http || $is_https || $is_neutralscheme || $has_urldots)
         return true;
       else
         return false;
+    }
+
+    public function isStreamWrapperPath($path): bool
+    {
+      $path = (string) $path;
+      $pos = strpos($path, '://');
+      if (false === $pos || 'http' === substr($path, 0, 4) || false === wp_is_stream($path))
+        return false;
+
+      $scheme = strtolower(substr($path, 0, $pos));
+      return ! in_array($scheme, array('file', 'ftp', 'ftps', 'phar', 'data', 'php', 'glob',
+         'compress.zlib', 'compress.bzip2', 'zip', 'expect', 'ssh2.sftp', 'ssh2.scp', 'rar', 'ogg'), true);
     }
 
     /**

@@ -432,17 +432,11 @@ class ReplaceController
 	 *
 	 * @todo run() returns true when ERROR_UPDATE_POST is set in step 14, so callers that only
 	 *       check the return value show the success screen. Suggested fix: return false.
-	 * @todo When the uploads folder is on a stream wrapper (`vip://wp-content/uploads` on
-	 *       WordPress VIP, `s3://`, `gs://`), step 7 always fails: the filesystem module takes
-	 *       a path with `://` for a remote file that does not exist, so FileModel::move()
-	 *       refuses the staged copy as its source. The current file and its sizes are gone by
-	 *       then (step 6), the staged `.emr-replace-<id>.tmp` is left behind and the
-	 *       attachment points to a missing file. Step 5 works there because its source is
-	 *       the local upload. Suggested fix: in the module, check a path on a registered local
-	 *       wrapper (wp_is_stream()) with PHP's file functions instead of counting it as
-	 *       missing; here, make sure the staged copy is there before removeCurrent(), and
-	 *       remove it when the move fails. Until then a host can answer `emr/file/exists`
-	 *       with file_exists() for its wrapper.
+	 * @todo When step 7 fails, the current file and its sizes are already gone (step 6), the
+	 *       staged `.emr-replace-<id>.tmp` is left behind and the attachment points to a
+	 *       missing file. Step 5 only checks the return value of the copy. Suggested fix:
+	 *       check that the staged copy exists before removeCurrent(), and delete it when the
+	 *       move fails.
 	 *
 	 * @global \wpdb $wpdb Used for the direct guid update.
 	 * @hook action wp_handle_replace
@@ -535,7 +529,6 @@ class ReplaceController
 			Log::addWarn('Update Attached File reports as not updated or same value. This is normal if attached filename is the same');
 		}
 
-
 		// Run the filter, so other plugins can hook if needed.
 		$filtered = apply_filters('wp_handle_upload', array(
 			'file' => $this->targetFile->getFullPath(),
@@ -551,9 +544,8 @@ class ReplaceController
 		}
 
 		$target_url = $this->getTargetURL();
-		
+	
 		$Replacer->Setup()->replace()->setUrl($target_url);
-		//$Replacer->setTarget($target_url);
 
 		// Check and update post mimetype, otherwise badly coded plugins cry.
 		$post_mime = get_post_mime_type($this->post_id);
@@ -571,7 +563,6 @@ class ReplaceController
 		wp_update_attachment_metadata($this->post_id, $target_metadata);
 
 		$Replacer->Setup()->replace()->setMetaData($target_metadata);
-//		$Replacer->setTargetMeta($target_metadata);
 
 		/** If author is different from replacer, note this */
 		$post_author = get_post_field('post_author', $this->post_id);

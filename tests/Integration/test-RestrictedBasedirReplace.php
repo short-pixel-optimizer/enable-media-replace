@@ -17,10 +17,19 @@
  * is set, so it is made once per process; without the rights to make it
  * (the test container runs as root) the tests are skipped.
  *
+ * The tests at the end put the uploads folder on a stream wrapper
+ * (EMR_TestStreamWrapper, `emrvip://`), as on WordPress VIP. PHP does not
+ * check a path on a userland wrapper against open_basedir; it checks the
+ * local files the wrapper opens itself. The module's fileIsRestricted()
+ * gives the same answer (FileSystemController::isStreamWrapperPath()), so a
+ * replace on the wrapper works under open_basedir, and a wrapper that leads
+ * outside open_basedir still reaches nothing there.
+ *
  * @package Enable_Media_Replace
  */
 
 require_once __DIR__ . '/ReplaceFlowHelpers.php';
+require_once dirname( __DIR__ ) . '/StreamWrapperTestDoubles.php';
 
 use EnableMediaReplace\Controller\ReplaceController;
 use EnableMediaReplace\FileSystem\Model\File\DirectoryModel;
@@ -41,6 +50,9 @@ class RestrictedBasedirReplaceTest extends EMR_IntegrationTestCase {
 
 	/** @var string[] Files a test creates outside an attachment, removed in tear_down(). */
 	private $extraFiles = array();
+
+	/** The uploads folder on the stream wrapper. */
+	const WRAPPER_BASEDIR = 'emrvip://wp-content/uploads';
 
 	public function set_up() {
 		parent::set_up();
@@ -63,6 +75,9 @@ class RestrictedBasedirReplaceTest extends EMR_IntegrationTestCase {
 			$this->removeTree( $this->folder );
 		}
 		parent::tear_down();
+		// Last: the base class removes attachments and files through the wrapper.
+		remove_filter( 'upload_dir', array( $this, 'uploadsOnTheWrapper' ) );
+		EMR_TestStreamWrapper::unregister();
 	}
 
 	public static function tear_down_after_class() {
@@ -266,5 +281,195 @@ class RestrictedBasedirReplaceTest extends EMR_IntegrationTestCase {
 		$this->assertSame( '2017/02/' . $run['old'], get_post_meta( $run['id'], '_wp_attached_file', true ) );
 		$this->assertSame( $run['old_url'], get_post( $run['id'] )->guid );
 		$this->assertSame( sprintf( $run['block'], $run['old_url'] ), $this->rawContent( $run['parent'] ) );
+	}
+
+	// ---------------------------------------------------------------------
+	// The uploads folder on a stream wrapper.
+	// ---------------------------------------------------------------------
+
+	/** `upload_dir` callback: the uploads folder on the wrapper, the URLs unchanged. */
+	public function uploadsOnTheWrapper( $upload ) {
+		$upload['basedir'] = self::WRAPPER_BASEDIR;
+		$upload['path']    = self::WRAPPER_BASEDIR . $upload['subdir'];
+		return $upload;
+	}
+
+	/**
+	 * Moves the uploads folder to the wrapper, whose root is a temporary
+	 * folder inside open_basedir, and returns the month folder (a wrapper path).
+	 */
+	private function uploadsOnAStreamWrapper() {
+		$root = $this->tempDir();
+		mkdir( $root . '/wp-content/uploads', 0755, true ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		EMR_TestStreamWrapper::register( $root );
+		remove_filter( 'upload_dir', array( $this, 'uploadsThroughTheLink' ) );
+		add_filter( 'upload_dir', array( $this, 'uploadsOnTheWrapper' ) );
+
+		$upload = wp_upload_dir();
+		$this->assertSame( self::WRAPPER_BASEDIR . $upload['subdir'], $upload['path'], 'Precondition: the uploads are on the wrapper.' );
+		$this->assertTrue( wp_mkdir_p( $upload['path'] ), 'Precondition: WordPress creates the month folder through the wrapper.' );
+		return $upload['path'];
+	}
+
+	/** Sorted names of what is on disk in a folder given as a wrapper path. */
+	private function namesOnTheWrapper( $folder ) {
+		$names = array_values( array_diff( scandir( EMR_TestStreamWrapper::path( $folder ) ), array( '.', '..' ) ) );
+		sort( $names );
+		return $names;
+	}
+
+	/**
+	 * Runs a callback with PHP warnings collected instead of thrown, as they
+	 * are in production, and returns array( result, messages ).
+	 */
+	private function withWarningsCollected( $callback ) {
+		$messages = array();
+		set_error_handler( // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+			function ( $number, $message ) use ( &$messages ) {
+				$messages[] = $message;
+				return true;
+			}
+		);
+		try {
+			$result = $callback();
+		} finally {
+			restore_error_handler();
+		}
+		return array( $result, $messages );
+	}
+
+	/**
+	 * A path on a registered stream wrapper is not restricted: the file and
+	 * its folder exist for the module, as they do for PHP. A `file://` path
+	 * outside open_basedir is still restricted: PHP checks it as a local file.
+	 */
+	public function test_a_path_on_a_stream_wrapper_is_not_restricted() {
+		$month = $this->uploadsOnAStreamWrapper();
+		$name  = 'emr-restricted-stream-' . $this->token() . '.txt';
+		file_put_contents( EMR_TestStreamWrapper::path( $month . '/' . $name ), 'x' ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$this->assertTrue( is_file( $month . '/' . $name ), 'Precondition: PHP reaches the file through the wrapper.' );
+
+		$file = new FileModel( $month . '/' . $name );
+		$this->assertFalse( $file->is_virtual() );
+		$this->assertFalse( $this->restricted( $file ), 'A file on the wrapper.' );
+		$this->assertTrue( $file->exists() );
+
+		$folder = new DirectoryModel( $month . '/' );
+		$this->assertFalse( $this->restricted( $folder ), 'A folder on the wrapper.' );
+		$this->assertTrue( $folder->exists() );
+
+		$this->assertFalse( $this->restricted( new FileModel( $month . '/emr-missing-' . $this->token() . '/new.jpg' ) ), 'A file and folder that do not exist yet.' );
+
+		$this->assertTrue( $this->restricted( new FileModel( 'file:///var/emr-outside-' . $this->token() . '.jpg' ) ), 'A file:// path outside every entry.' );
+	}
+
+	/**
+	 * A wrapper that leads outside open_basedir reaches nothing there: the
+	 * module lets PHP answer, and PHP refuses the local file the wrapper
+	 * opens. `/var` is outside every entry (see restrict()).
+	 */
+	public function test_a_stream_wrapper_that_leads_outside_open_basedir_reaches_nothing() {
+		foreach ( explode( PATH_SEPARATOR, ini_get( 'open_basedir' ) ) as $entry ) {
+			$this->assertStringStartsNotWith( '/var', $entry, 'Precondition: /var is outside every entry.' );
+		}
+		EMR_TestStreamWrapper::register( '/var' );
+
+		list( $folder, $warnings ) = $this->withWarningsCollected(
+			function () {
+				$folder = new DirectoryModel( 'emrvip://lib/' );
+				return array( $this->restricted( $folder ), $folder->exists(), is_dir( 'emrvip://lib' ) );
+			}
+		);
+
+		$this->assertSame( array( false, false, false ), $folder, 'Not restricted for the module, yet missing: PHP refuses /var/lib inside the wrapper.' );
+		$this->assertNotEmpty( $warnings );
+		foreach ( $warnings as $warning ) {
+			$this->assertStringContainsString( 'open_basedir restriction in effect', $warning );
+		}
+	}
+
+	/**
+	 * Under open_basedir, a replace on a stream wrapper works: "just
+	 * replace" and "use the new file name" put the new file in the folder,
+	 * the old files and the staged upload are gone.
+	 *
+	 * @dataProvider replacesOnTheWrapper
+	 */
+	public function test_a_replace_on_a_stream_wrapper_works_under_open_basedir( $kind ) {
+		$month = $this->uploadsOnAStreamWrapper();
+		$base  = 'emr-restricted-stream-' . $this->token();
+		$id    = $this->uploadJpeg( $base . '.jpg', 400, 300 );
+		$this->assertSame( $month . '/' . $base . '.jpg', get_attached_file( $id ), 'Precondition: the attached file is a wrapper path.' );
+		$this->assertSame( array( $base . '-150x150.jpg', $base . '-300x225.jpg', $base . '.jpg' ), $this->namesOnTheWrapper( $month ), 'Precondition: the image and its two sizes.' );
+
+		if ( 'rename' === $kind ) {
+			$newBase = 'emr-renamed-' . $this->token();
+			$name    = $newBase . '.jpg';
+			$params  = $this->flowParams( $id, $this->tmpJpeg( 200, 100 ), $name, array( 'replace_type' => 'replace_and_search' ) );
+		} else {
+			$newBase = $base;
+			$name    = $base . '.jpg';
+			$params  = $this->flowParams( $id, $this->tmpJpeg( 200, 100 ), 'upload.jpg' );
+		}
+		$md5 = md5_file( $params['uploadFile'] );
+
+		$controller = new ReplaceController( $id );
+		$this->assertTrue( $controller->setupParams( $params ), 'setupParams() resolves a target.' );
+		$result = $controller->run();
+
+		$this->assertTrue( $result );
+		$this->assertNull( $controller->returnLastError() );
+		$this->assertSame( array( $newBase . '-150x100.jpg', $name ), $this->namesOnTheWrapper( $month ) );
+		$this->assertSame( $md5, md5_file( EMR_TestStreamWrapper::path( $month . '/' . $name ) ) );
+		$this->assertSame( $month . '/' . $name, get_attached_file( $id ) );
+	}
+
+	/** The replaces of replace_on_a_stream_wrapper: array( kind ). */
+	public function replacesOnTheWrapper() {
+		return array(
+			'same file name' => array( 'replace' ),
+			'new file name'  => array( 'rename' ),
+		);
+	}
+
+	/**
+	 * Under open_basedir, a replace into a folder of the wrapper that does
+	 * not exist yet creates the folder, without a warning, and moves the
+	 * image there.
+	 */
+	public function test_a_replace_into_a_missing_folder_on_a_stream_wrapper_works_under_open_basedir() {
+		$month = $this->uploadsOnAStreamWrapper();
+		$base  = 'emr-restricted-stream-' . $this->token();
+		$id    = $this->uploadJpeg( $base . '.jpg', 400, 300 );
+		$this->assertSame( $month . '/' . $base . '.jpg', get_attached_file( $id ), 'Precondition: the attached file is a wrapper path.' );
+		$folder = self::WRAPPER_BASEDIR . '/2031/05';
+		$this->assertFalse( is_dir( $folder ), 'Precondition: the new folder does not exist.' );
+		$newBase = 'emr-moved-' . $this->token();
+
+		$params = $this->flowParams(
+			$id,
+			$this->tmpJpeg( 200, 100 ),
+			$newBase . '.jpg',
+			array(
+				'replace_type' => 'replace_and_search',
+				'new_location' => true,
+				'location_dir' => '2031/05',
+			)
+		);
+		$controller = new ReplaceController( $id );
+		$this->assertTrue( $controller->setupParams( $params ), 'setupParams() resolves a target.' );
+
+		list( $result, $warnings ) = $this->withWarningsCollected(
+			function () use ( $controller ) {
+				return $controller->run();
+			}
+		);
+
+		$this->assertTrue( $result );
+		$this->assertNull( $controller->returnLastError() );
+		$this->assertSame( array(), $warnings );
+		$this->assertSame( array( $newBase . '-150x100.jpg', $newBase . '.jpg' ), $this->namesOnTheWrapper( $folder ) );
+		$this->assertSame( array(), $this->namesOnTheWrapper( $month ), 'The current files are gone from the old folder.' );
+		$this->assertSame( $folder . '/' . $newBase . '.jpg', get_attached_file( $id ) );
 	}
 }
