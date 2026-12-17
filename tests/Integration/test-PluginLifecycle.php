@@ -2,7 +2,8 @@
 /**
  * Integration tests: the plugin's life cycle in a WordPress install.
  *
- * Activation (no hook, no options written on load), deactivation (the
+ * Activation (the registered `activate_<basename>` action, no options
+ * written on load), deactivation (the
  * registered `deactivate_<basename>` action), uninstall (the callable
  * stored in the `uninstall_plugins` option), upgrade (there is no upgrade
  * routine), and the visitor-facing runtime: the `[file_modified]`
@@ -146,10 +147,10 @@ class PluginLifecycleTest extends EMR_IntegrationTestCase {
 	// Activation.
 	// ---------------------------------------------------------------------
 
-	public function test_the_plugin_registers_no_activation_hook_but_a_deactivation_and_an_uninstall_hook() {
+	public function test_the_plugin_registers_an_activation_a_deactivation_and_an_uninstall_hook() {
 		$base = $this->basename();
 
-		$this->assertFalse( has_action( 'activate_' . $base ), 'No activation routine.' );
+		$this->assertSame( 10, has_action( 'activate_' . $base, array( '\EnableMediaReplace\InstallHelper', 'activatePlugin' ) ) );
 		$this->assertSame( 10, has_action( 'deactivate_' . $base, array( '\EnableMediaReplace\InstallHelper', 'deactivatePlugin' ) ) );
 		$uninstallable = (array) get_option( 'uninstall_plugins' );
 		$this->assertArrayHasKey( $base, $uninstallable, 'register_uninstall_hook() stored the callable on load.' );

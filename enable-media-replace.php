@@ -27,7 +27,8 @@
  * - defines and calls emr(), which creates the EnableMediaReplacePlugin
  *   singleton; its constructor hooks `init` and `admin_init`, where the
  *   shortcode, the admin UI and the AJAX endpoints are registered;
- * - registers the deactivation and uninstall callbacks on InstallHelper.
+ * - registers the activation, deactivation and uninstall callbacks on
+ *   InstallHelper.
  *
  * @author      ShortPixel  <https://shortpixel.com>
  * @copyright   ShortPixel 2018-2020
@@ -144,9 +145,10 @@ function emr()
 emr(); // runtime.
 
 //register_uninstall_hook( __FILE__, '\EnableMediaReplace\emr_uninstall' );
-// Deactivation clears the stored notices; uninstall deletes the plugin options
-// (see InstallHelper). The uninstall callback name differs in case from the
+// All three delete the debug logs. Deactivation also clears the stored notices;
+// uninstall also deletes the plugin options (see InstallHelper). The uninstall callback name differs in case from the
 // declared method InstallHelper::unInstallPlugin(); PHP method names are
 // case-insensitive, so it resolves.
+register_activation_hook( __FILE__,  array('\EnableMediaReplace\InstallHelper','activatePlugin') );
 register_deactivation_hook( __FILE__,  array('\EnableMediaReplace\InstallHelper','deactivatePlugin') );
 register_uninstall_hook(__FILE__,  array('\EnableMediaReplace\InstallHelper','uninstallPlugin') );

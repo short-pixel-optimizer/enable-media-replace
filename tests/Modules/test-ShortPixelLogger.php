@@ -6,7 +6,7 @@
  * The module has few docblocks, so the code is the specification. The unit
  * bootstrap defines SHORTPIXEL_DEBUG = 4 (every level, debug included) and
  * SHORTPIXEL_DEBUG_TARGET = true, and EnableMediaReplacePlugin::get()
- * points the singleton at `<uploads basedir>/emr_log`. Constants are never
+ * points the singleton at `<uploads basedir>/sp-logs/emr_log.php`. Constants are never
  * defined here.
  *
  * Each test points the existing singleton at a log file in its own sandbox
@@ -26,6 +26,7 @@
 
 use EnableMediaReplace\ShortPixelLogger\ShortPixelLogger;
 use EnableMediaReplace\ShortPixelLogger\DebugItem;
+use EnableMediaReplace\ShortPixelLogger\LoggerUtils;
 
 class ShortPixelLoggerTest extends WP_UnitTestCase {
 
@@ -202,6 +203,19 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 		return ShortPixelLogger::getInstance();
 	}
 
+	/**
+	 * Sets the log path like a consumer does and returns the link the debug
+	 * box must show for it.
+	 */
+	private function set_log_path_and_get_link( $logger, $path ) {
+		$logger->setLogPath( $path );
+		$this->handles[] = $this->get_prop( $logger, 'logFile' );
+
+		$key = LoggerUtils::readKey( ShortPixelLogger::getLogPath() );
+		$this->assertMatchesRegularExpression( '/^[a-f0-9]{32}$/', $key, 'Sentinel: the log has a key.' );
+		return admin_url( 'admin-ajax.php' ) . '?action=EnableMediaReplace-log&key=' . $key . '&SHORTPIXEL_DEBUG=1';
+	}
+
 	private function make_admin() {
 		$user = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $user );
@@ -237,14 +251,15 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 
 	/**
 	 * emr() (EnableMediaReplacePlugin::get()) sets the log path to
-	 * `<uploads basedir>/emr_log` on every call while debugging is active.
+	 * `<uploads basedir>/sp-logs/emr_log` on every call while debugging is
+	 * active; the logger adds the `.php` extension.
 	 */
 	public function test_emr_points_the_logger_at_emr_log_in_uploads() {
 		emr();
 		$this->handles[] = $this->get_prop( $this->saved_instance, 'logFile' );
 
 		$upload = wp_upload_dir( null, false, false );
-		$this->assertSame( trailingslashit( $upload['basedir'] ) . 'emr_log', ShortPixelLogger::getLogPath() );
+		$this->assertSame( trailingslashit( $upload['basedir'] ) . 'sp-logs/emr_log.php', ShortPixelLogger::getLogPath() );
 	}
 
 	/*
@@ -454,26 +469,28 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 
 		ShortPixelLogger::addInfo( 'to the other file' );
 
-		$this->assertSame( $other, ShortPixelLogger::getLogPath() );
-		$this->assertStringContainsString( 'to the other file', file_get_contents( $other ) );
+		$this->assertSame( $other . '.php', ShortPixelLogger::getLogPath() );
+		$this->assertFileDoesNotExist( $other );
+		$this->assertStringContainsString( 'to the other file', file_get_contents( $other . '.php' ) );
 		$this->assertSame( '', $this->log_contents() );
 	}
 
 	/**
-	 * A log directory that does not exist disables writing: the reason goes
-	 * to the PHP error log, nothing is written and nothing is thrown.
+	 * A log directory that cannot be created, here because its parent is
+	 * missing too, disables writing: the reason goes to the PHP error log,
+	 * nothing is written and nothing is thrown.
 	 */
 	public function test_setLogPath_to_missing_directory_disables_writing() {
 		$php_errors = $this->sandbox . '/php-errors.log';
 		$this->set_ini( 'error_log', $php_errors );
 		$logger = ShortPixelLogger::getInstance();
 
-		$logger->setLogPath( $this->sandbox . '/missing/emr.log' );
+		$logger->setLogPath( $this->sandbox . '/missing/log/emr.log' );
 		ShortPixelLogger::addError( 'goes nowhere' );
 
 		$this->assertFalse( $this->get_prop( $logger, 'logFile' ) );
-		$this->assertFileDoesNotExist( $this->sandbox . '/missing/emr.log' );
-		$this->assertStringContainsString( 'ShortpixelLogger: Log Directory is not writable : ' . $this->sandbox . '/missing', file_get_contents( $php_errors ) );
+		$this->assertFileDoesNotExist( $this->sandbox . '/missing' );
+		$this->assertStringContainsString( 'ShortpixelLogger: Log Directory creation failed : ' . $this->sandbox . '/missing/log', file_get_contents( $php_errors ) );
 		$this->assertCount( 1, $this->get_prop( $logger, 'items' ), 'The item is still kept in memory.' );
 	}
 
@@ -510,7 +527,7 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 
 	/**
 	 * With no log path set, the first message picks
-	 * `<uploads basedir>/EnableMediaReplace.log`, and the logger keeps that
+	 * `<uploads basedir>/EnableMediaReplace.log.php`, and the logger keeps that
 	 * path, so getLogPath() and the debug box link point at the file.
 	 */
 	public function test_automatic_log_path_is_kept_after_the_first_write() {
@@ -528,7 +545,7 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 		ShortPixelLogger::addInfo( 'automatic path' );
 		$this->handles[] = $this->get_prop( $logger, 'logFile' );
 
-		$auto = $this->sandbox . '/EnableMediaReplace.log';
+		$auto = $this->sandbox . '/EnableMediaReplace.log.php';
 		$this->assertFileExists( $auto );
 		$this->assertStringContainsString( 'automatic path', file_get_contents( $auto ) );
 		$this->assertSame( $auto, ShortPixelLogger::getLogPath() );
@@ -542,10 +559,10 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 	 */
 	public function test_setLogPath_on_an_inactive_logger_creates_no_file_until_the_first_write() {
 		$logger = ShortPixelLogger::getInstance();
-		$path   = $this->sandbox . '/late.log';
+		$path   = $this->sandbox . '/late.log.php';
 		$this->set_prop( $logger, 'is_active', false );
 
-		$logger->setLogPath( $path );
+		$logger->setLogPath( $this->sandbox . '/late.log' );
 
 		$this->assertFileDoesNotExist( $path );
 		$this->assertSame( $path, $this->get_prop( $logger, 'logPath' ) );
@@ -628,8 +645,7 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 		$this->make_admin();
 		$_REQUEST['SHORTPIXEL_DEBUG'] = 'true';
 		$logger = $this->fresh_logger();
-		$upload = wp_upload_dir( null, false, false );
-		$this->set_prop( $logger, 'logPath', trailingslashit( $upload['basedir'] ) . 'emr-debug-box.log' );
+		$link   = $this->set_log_path_and_get_link( $logger, $this->sandbox . '/debug-box.log' );
 
 		$logger->initView();
 		$this->assertSame( 10, has_action( 'admin_footer', array( $logger, 'loadView' ) ) );
@@ -640,7 +656,7 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( "<div class='sp_debug_box'>", $html );
 		$this->assertStringContainsString( 'EnableMediaReplace Debug Box', $html );
-		$this->assertStringContainsString( "href='" . trailingslashit( $upload['baseurl'] ) . "emr-debug-box.log'", $html );
+		$this->assertStringContainsString( "href='" . esc_url( $link ) . "'", $html );
 		$this->assertStringNotContainsString( 'view-source:', $html, 'A plain link: browsers do not follow view-source: links' );
 		$this->assertTrue( wp_script_is( 'jquery-ui-draggable', 'enqueued' ) );
 		wp_dequeue_script( 'jquery-ui-draggable' );
@@ -659,15 +675,14 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 		$this->assertFalse( $this->get_prop( $logger, 'logPath' ), 'Sentinel: no log path at initView().' );
 
 		$logger->initView();
-		$upload = wp_upload_dir( null, false, false );
-		$this->set_prop( $logger, 'logPath', trailingslashit( $upload['basedir'] ) . 'emr-late.log' );
+		$link = $this->set_log_path_and_get_link( $logger, $this->sandbox . '/late.log' );
 
 		ob_start();
 		$logger->loadView();
 		$html = ob_get_clean();
 		wp_dequeue_script( 'jquery-ui-draggable' );
 
-		$this->assertStringContainsString( "href='" . trailingslashit( $upload['baseurl'] ) . "emr-late.log'", $html );
+		$this->assertStringContainsString( "href='" . esc_url( $link ) . "'", $html );
 	}
 
 	/**
@@ -692,15 +707,20 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The link is escaped on output: a quote in the file name cannot close
-	 * the attribute.
+	 * The link is escaped on output: a quote in the URL cannot close the
+	 * attribute. The file name is not part of the link, so the quote comes
+	 * in through the `admin_url` filter.
 	 */
 	public function test_debug_box_escapes_the_log_link() {
 		$this->make_admin();
 		$_REQUEST['SHORTPIXEL_DEBUG'] = 'true';
 		$logger = $this->fresh_logger();
-		$upload = wp_upload_dir( null, false, false );
-		$this->set_prop( $logger, 'logPath', trailingslashit( $upload['basedir'] ) . "x' onmouseover='alert(1).log" );
+		$this->set_log_path_and_get_link( $logger, $this->sandbox . '/escape.log' );
+		$cb = function ( $url ) {
+			return $url . "/x' onmouseover='alert(1)";
+		};
+		add_filter( 'admin_url', $cb );
+		$this->added_filters[] = array( 'admin_url', $cb );
 
 		$logger->initView();
 		ob_start();
@@ -709,23 +729,24 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 		wp_dequeue_script( 'jquery-ui-draggable' );
 
 		$this->assertStringContainsString( 'Logfile', $html, 'Sentinel: the link is printed.' );
+		$this->assertStringContainsString( 'onmouseover', $html, 'Sentinel: the filtered URL is used.' );
 		$this->assertStringNotContainsString( "' onmouseover='", $html );
 	}
 
 	/**
-	 * A log kept in the content directory but outside the uploads directory
-	 * of the current site is linked through the content URL. A multisite
-	 * subsite is in this position when the consumer keeps one log for the
-	 * network in the main uploads directory.
+	 * A log outside the uploads directory of the current site gets the same
+	 * link as any other, and the link does not show where the file is. A
+	 * multisite subsite is in this position when the consumer keeps one log
+	 * for the network in the main uploads directory.
 	 */
-	public function test_debug_box_links_a_log_outside_uploads_through_the_content_url() {
+	public function test_debug_box_links_a_log_outside_uploads_through_the_ajax_action() {
 		$this->make_admin();
 		$_REQUEST['SHORTPIXEL_DEBUG'] = 'true';
 		$logger = $this->fresh_logger();
 		$upload = wp_upload_dir( null, false, false );
-		$path   = trailingslashit( WP_CONTENT_DIR ) . 'emr-shared/network.log';
+		$path   = $this->sandbox . '/network.log';
 		$this->assertStringStartsNotWith( trailingslashit( $upload['basedir'] ), $path, 'Sentinel: not inside uploads.' );
-		$this->set_prop( $logger, 'logPath', $path );
+		$link = $this->set_log_path_and_get_link( $logger, $path );
 
 		$logger->initView();
 		ob_start();
@@ -733,7 +754,8 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 		$html = ob_get_clean();
 		wp_dequeue_script( 'jquery-ui-draggable' );
 
-		$this->assertStringContainsString( "href='" . content_url( 'emr-shared/network.log' ) . "'", $html );
+		$this->assertStringContainsString( "href='" . esc_url( $link ) . "'", $html );
+		$this->assertStringNotContainsString( 'network.log', $html );
 	}
 
 	/**

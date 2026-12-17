@@ -191,7 +191,7 @@ class FileModel
    *
    * @var bool|null
    */
-  protected $is_restricted = false;
+  protected $is_restricted = null;
 
   /**
    * self::$VIRTUAL_REMOTE or self::$VIRTUAL_STATELESS for virtual files
@@ -315,7 +315,12 @@ class FileModel
    */
   protected function setFileInfo()
   {
+      // Fix for relative paths, no being caught.
+      $this->is_restricted = null;
       $processed_path = $this->processPath($this->fullpath);
+      $this->is_restricted = null;
+
+
       if ($processed_path !== false)
         $this->fullpath = $processed_path; // set processed path if that went alright
 

@@ -97,7 +97,7 @@ class PluginRuntimeTest extends EMR_MainTestCase {
 
 		$uploads = wp_upload_dir( null, false, false );
 		$this->assertIsString( $path );
-		$this->assertSame( trailingslashit( $uploads['basedir'] ) . 'emr_log', $path );
+		$this->assertSame( trailingslashit( $uploads['basedir'] ) . 'sp-logs/emr_log.php', $path );
 	}
 
 	/* ------------------------------------------------------------------

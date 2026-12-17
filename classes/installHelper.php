@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin deactivation and uninstall handling.
+ * Plugin activation, deactivation and uninstall handling.
  *
  * @package enable-media-replace
  */
@@ -14,9 +14,10 @@ use EnableMediaReplace\Controller\Bulk\QueueController;
 use EnableMediaReplace\PromoBanner\PromoBanner;
 
 /**
- * Deactivation and uninstall routines.
+ * Activation, deactivation and uninstall routines.
  *
  * Static-only; never instantiated. The root plugin file registers
+ * activatePlugin() with register_activation_hook(),
  * deactivatePlugin() with register_deactivation_hook() and unInstallPlugin()
  * with register_uninstall_hook().
  */
@@ -80,6 +81,8 @@ class InstallHelper
 			ApiKeyManager::getInstance()->forgetAiCredits();
 			wp_clear_scheduled_hook( CronController::EVENT );
 			PromoBanner::uninstall(EnableMediaReplacePlugin::PROMO_PREFIX);
+
+			self::deleteLogs();
 		}
 
 		/**
@@ -103,5 +106,42 @@ class InstallHelper
 			delete_transient( BulkAjaxController::SECRET_TRANSIENT );
 			delete_transient( QueueController::PLAN_TRANSIENT ); // as SPIO drops its quota cache on deactivation too
 			ApiKeyManager::getInstance()->forgetAiCredits();
+
+			self::deleteLogs();
+		}
+
+		/**
+		 * Activation callback: deletes the debug logs. WordPress does not run it
+		 * on a plugin update.
+		 *
+		 * @return void
+		 */
+		public static function activatePlugin()
+		{
+			 self::deleteLogs();
+		}
+
+		/**
+		 * Deletes the debug log with its key, and the unprotected `emr_log` that
+		 * earlier versions wrote in the uploads base directory.
+		 *
+		 * @return void
+		 */
+		private static function deleteLogs()
+		{
+			$uploaddir = wp_upload_dir(null, false, false);
+            if (isset($uploaddir['basedir'])) {
+                $legacy_path = trailingslashit($uploaddir['basedir']) . "/emr_log"; 
+				if (file_exists($legacy_path))
+				{
+					@unlink($legacy_path);
+				}
+				
+				$logPath = trailingslashit($uploaddir['basedir']) . "sp-logs/emr_log"; 
+				Log::deleteLog(($logPath));
+
+            }
+        
+
 		}
 }

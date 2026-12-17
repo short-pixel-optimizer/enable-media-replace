@@ -181,8 +181,6 @@ class Api {
 	 *       sends a factor the screen would have refused (for instance 4 for an image wider
 	 *       than 1024 px). Suggested fix: refuse a factor whose limit is at or below the
 	 *       attachment's metadata width, with the same message as the invalid factor.
-	 * @todo `plugin_version` is hard-coded to 'EMR4.2.0' here and in purgeRemoteCache().
-	 *       Suggested fix: `'EMR' . EMR_VERSION`.
 	 * @todo The alpha suffix is `str_pad($transparency, 2, '0')` of the decimal 0-99 value,
 	 *       not a hex alpha: 50 becomes '50' (0x50, about 31 %), 5 becomes '05'. Suggested
 	 *       fix: `sprintf('%02X', round($transparency * 255 / 100))`.
@@ -260,14 +258,12 @@ class Api {
 			}
 		}
 
-
-
 		$data = array(
-			'plugin_version' => 'EMR4.2.0',
+			'plugin_version' => 'EMR' . EMR_VERSION,
 			'bg_remove'      => $bg_remove,
 			'urllist'        => array( urlencode( esc_url($url) ) ),
 			'lossy'          => $compression_level,
-			'refresh'				 => $this->refresh,
+			'refresh'		 => $this->refresh,
 		);
 
 		if ($upscale > 0) {
@@ -344,9 +340,17 @@ class Api {
 		if ( $this->counter < $maxAttempts ) {
 			try {
 
-				Log::addDebug('Sending request', $request);
-				$response = wp_remote_post( $endpoint, $request );
+			 	if (isset($request['body']))
+				{
+			 		$body = json_decode($request['body'], ARRAY_A); 
+					if (isset($body['key']))
+					{
+						$body['key'] = '***'; 
+					}
+					Log::addDebug('Sending request body', $body);				
+				}
 
+				$response = wp_remote_post( $endpoint, $request );
 				$this->refresh = false;
 
 				if ( is_wp_error( $response ) ) {
@@ -414,9 +418,8 @@ class Api {
 	 * Asks the API to drop any cached result for the image, so the first keyed request
 	 * processes it fresh.
 	 *
-	 * Blocking POST (15 s timeout) to the cleanup endpoint with `plugin_version` (hard-coded
-	 * 'EMR4.2.0', see the @todo on request()), `key`, `urllist` and `item_id`. The response
-	 * or error is only logged.
+	 * Blocking POST (15 s timeout) to the cleanup endpoint with `plugin_version`, `key`,
+	 * `urllist` and `item_id`. The response or error is only logged.
 	 *
 	 * @param string $apiKey   The API key.
 	 * @param string $imageUrl Raw source image URL.
@@ -426,7 +429,7 @@ class Api {
 	private function purgeRemoteCache( $apiKey, $imageUrl, $itemId = 0 )
 	{
 		$body = array(
-			'plugin_version' => 'EMR4.2.0',
+			'plugin_version' => 'EMR' . EMR_VERSION,
 			'key'            => $apiKey,
 			'urllist'        => array( $imageUrl ),
 			'item_id'        => intval( $itemId ),
@@ -443,7 +446,7 @@ class Api {
 			'cookies'     => array(),
 		);
 
-		Log::addDebug( 'Purging remote cache', $request );
+		Log::addDebug( 'Purging remote cache', $imageUrl);
 		$cleanup_response = wp_remote_post( $this->cleanup_url, $request );
 		if ( is_wp_error( $cleanup_response ) ) {
 			Log::addDebug( 'Cleanup error', $cleanup_response->get_error_message() );

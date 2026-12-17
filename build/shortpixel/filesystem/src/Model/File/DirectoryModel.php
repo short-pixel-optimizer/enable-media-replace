@@ -85,11 +85,12 @@ class DirectoryModel
   protected $is_virtual = null;
 
   /**
-   * True when the path is outside open_basedir. Set in the constructor.
+   * True when the path is outside open_basedir; null until the constructor
+   * has checked it, a bool afterwards.
    *
-   * @var bool
+   * @var bool|null
    */
-  protected $is_restricted = false;
+  protected $is_restricted = null;
 
   /**
    * Unused.
@@ -138,12 +139,12 @@ class DirectoryModel
         $this->is_virtual = false;
       }
 
-      if( false == $this->is_virtual() && true === $this->fileIsRestricted($path) )
+      $this->is_restricted = (false === $this->is_virtual() && true === $this->fileIsRestricted($path));
+      if (true === $this->is_restricted)
       {
          $this->exists = false;
          $this->is_readable = false;
          $this->is_writable = false;
-         $this->is_restricted = true;
       }
 
 
@@ -433,6 +434,8 @@ class DirectoryModel
    * check falls back to its parent, which is allowed. PHP still refuses the
    * file, so file functions on it fail with a warning, as they did before.
    *
+   * Cached in $is_restricted, which the constructor fills.
+   *
    * The verdict passes through `shortpixel/file/basedir_check`, for hosts
    * where this check still gets it wrong.
    *
@@ -441,11 +444,23 @@ class DirectoryModel
    */
   private function fileIsRestricted($path)
   {
+     if (! is_null($this->is_restricted))
+     {
+        return $this->is_restricted;
+     }
+
      $basedir = ini_get('open_basedir');
 
      if (false === $basedir || strlen($basedir) == 0)
      {
          return false;
+     }
+     
+     // Stream wrappers fail on restricted and they shouldn't. This is checked later when resolving by PHP. 
+     $fs = $this->getFS(); 
+     if ($fs->isStreamWrapperPath($path))
+     {
+       return false; 
      }
 
      $restricted = true;

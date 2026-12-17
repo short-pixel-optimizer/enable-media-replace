@@ -25,6 +25,7 @@
 
 use EnableMediaReplace\Api;
 use EnableMediaReplace\ApiKeyManager;
+use EnableMediaReplace\ShortPixelLogger\ShortPixelLogger;
 
 require_once dirname( __DIR__ ) . '/Integration/Helpers/MockEmrApi.php';
 
@@ -409,7 +410,7 @@ class ApiTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'Content-Type: application/json', 'Accept: application/json' ), $requests[0]['args']['headers'] );
 		$this->assertSame(
 			array(
-				'plugin_version' => 'EMR4.2.0',
+				'plugin_version' => 'EMR' . EMR_VERSION,
 				'bg_remove'      => '1',
 				'urllist'        => array( urlencode( esc_url( $this->source_url ) ) ),
 				'lossy'          => 0,
@@ -465,24 +466,42 @@ class ApiTest extends WP_UnitTestCase {
 		$this->assertSame( '#ff000005', $this->reducer_body( 1 )['bg_remove'] );
 	}
 
-	/**
-	 * `plugin_version` is the literal 'EMR4.2.0' in request() (and in
-	 * purgeRemoteCache()) instead of being built from EMR_VERSION, so the API
-	 * sees a stale version for every release after 4.2.0.
-	 *
-	 * Where: Api::request() and Api::purgeRemoteCache().
-	 *
-	 * How to recognise the fix: the bodies carry 'EMR' . EMR_VERSION.
-	 */
-	public function test_plugin_version_is_hard_coded_pinned_for_deferred_fix() {
-		$this->assertNotSame( 'EMR4.2.0', 'EMR' . EMR_VERSION );
+	/** The API sees the version of the running release, in the reducer and the cleanup request. */
+	public function test_plugin_version_is_the_current_plugin_version() {
 		$this->use_key();
 
 		$this->run_request( $this->post() );
 
-		$this->assertSame( 'EMR4.2.0', $this->reducer_body()['plugin_version'] );
-		$this->assertSame( 'EMR4.2.0', $this->mock->requestsTo( 'cleanup.php' )[0]['request']['plugin_version'] );
-		$this->assertStringContainsString( '"plugin_version":"EMR4.2.0"', $this->mock->requestsTo( 'reducer.php' )[0]['args']['body'] );
+		$expected = 'EMR' . EMR_VERSION;
+		$this->assertSame( $expected, $this->reducer_body()['plugin_version'] );
+		$this->assertSame( $expected, $this->mock->requestsTo( 'cleanup.php' )[0]['request']['plugin_version'] );
+		$this->assertStringContainsString( '"plugin_version":"' . $expected . '"', $this->mock->requestsTo( 'reducer.php' )[0]['args']['body'] );
+	}
+
+	/** The log is for support: it holds the requests, never the API key they carry. */
+	public function test_the_api_key_is_never_logged() {
+		$this->use_key();
+		$items = new ReflectionProperty( ShortPixelLogger::class, 'items' );
+		$items->setAccessible( true );
+		$logger = ShortPixelLogger::getInstance();
+		$saved  = $items->getValue( $logger );
+		$items->setValue( $logger, array() );
+
+		try {
+			$this->run_request( $this->post() );
+			$logged = '';
+			foreach ( $items->getValue( $logger ) as $item ) {
+				$logged .= print_r( $item->getData(), true );
+			}
+		} finally {
+			$items->setValue( $logger, $saved );
+		}
+
+		$this->assertSame( self::API_KEY, $this->reducer_body()['key'], 'Sentinel: the key is sent.' );
+		$this->assertStringContainsString( 'Purging remote cache', $logged, 'Sentinel: the cleanup request is logged.' );
+		$this->assertStringContainsString( 'Sending request body', $logged, 'Sentinel: the reducer request is logged.' );
+		$this->assertStringContainsString( '[plugin_version] => EMR' . EMR_VERSION, $logged, 'Sentinel: the request body is logged.' );
+		$this->assertStringNotContainsString( self::API_KEY, $logged );
 	}
 
 	/**
@@ -530,7 +549,7 @@ class ApiTest extends WP_UnitTestCase {
 		$this->assertSame( self::FREE_URL, $requests[0]['url'] );
 		$this->assertSame(
 			array(
-				'plugin_version' => 'EMR4.2.0',
+				'plugin_version' => 'EMR' . EMR_VERSION,
 				'urllist'        => array( urlencode( esc_url( $this->source_url ) ) ),
 				'lossy'          => 0,
 				'refresh'        => true,
@@ -623,7 +642,7 @@ class ApiTest extends WP_UnitTestCase {
 		$result = $this->run_request( $this->upscale_post( 2 ) );
 
 		$this->assertTrue( $result->success );
-		$this->assertSame( ' plugin_version:EMR4.2.0  lossy:0  upscale:2 ', $result->settings );
+		$this->assertSame( ' plugin_version:EMR' . EMR_VERSION . '  lossy:0  upscale:2 ', $result->settings );
 		$this->assertStringNotContainsString( 'bg_remove', $result->settings );
 		$this->assertObjectNotHasProperty( 'key', $result, 'Nothing is stored for the apply step.' );
 	}
@@ -640,7 +659,7 @@ class ApiTest extends WP_UnitTestCase {
 		$this->assertSame( self::KEYED_URL, $requests[0]['url'] );
 		$this->assertSame(
 			array(
-				'plugin_version' => 'EMR4.2.0',
+				'plugin_version' => 'EMR' . EMR_VERSION,
 				'urllist'        => array( esc_url_raw( $this->source_url ) ),
 				'lossy'          => 0,
 				'refresh'        => true,
@@ -729,7 +748,7 @@ class ApiTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $requests[0]['args']['headers'] );
 		$this->assertSame(
 			array(
-				'plugin_version' => 'EMR4.2.0',
+				'plugin_version' => 'EMR' . EMR_VERSION,
 				'bg_remove'      => '#ff0000FF',
 				'urllist'        => array( esc_url_raw( $this->source_url ) ),
 				'lossy'          => 0,
@@ -753,7 +772,7 @@ class ApiTest extends WP_UnitTestCase {
 		$this->assertSame( self::CLEANUP_URL, $cleanup[0]['url'] );
 		$this->assertSame(
 			array(
-				'plugin_version' => 'EMR4.2.0',
+				'plugin_version' => 'EMR' . EMR_VERSION,
 				'key'            => self::API_KEY,
 				'urllist'        => array( esc_url_raw( $this->source_url ) ),
 				'item_id'        => $this->attachment_id,
@@ -808,7 +827,7 @@ class ApiTest extends WP_UnitTestCase {
 		$this->assertTrue( $result->success );
 		$this->assertNull( $result->message );
 		$this->assertSame( $this->source_url, $result->url );
-		$this->assertSame( ' plugin_version:EMR4.2.0  bg_remove:1  lossy:0 ', $result->settings );
+		$this->assertSame( ' plugin_version:EMR' . EMR_VERSION . '  bg_remove:1  lossy:0 ', $result->settings );
 
 		$this->assertIsString( $result->image );
 		$this->assertStringStartsWith( MockEmrApi::DOWNLOAD_BASE, $result->image );
@@ -829,7 +848,7 @@ class ApiTest extends WP_UnitTestCase {
 
 		$this->assertTrue( $result->success );
 		$this->assertSame(
-			' plugin_version:EMR4.2.0  bg_remove:1  lossy:0  key:' . self::API_KEY . '  item_id:' . $this->attachment_id . ' ',
+			' plugin_version:EMR' . EMR_VERSION . '  bg_remove:1  lossy:0  key:' . self::API_KEY . '  item_id:' . $this->attachment_id . ' ',
 			$result->settings
 		);
 	}

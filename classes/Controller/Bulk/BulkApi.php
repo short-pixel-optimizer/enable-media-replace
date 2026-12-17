@@ -224,7 +224,11 @@ class BulkApi
 	protected function doRequest(QueueItem $qItem, $requestParameters)
 	{
 		$response = wp_remote_post($this->apiEndPoint, $requestParameters);
-		Log::addDebug('Bulk API request sent to ' . $this->apiEndPoint, $requestParameters['body']);
+		
+		$logBody = json_decode((string) $requestParameters['body'], true);
+    	unset($logBody['key']);
+		Log::addDebug('Bulk API request sent to ' . $this->apiEndPoint, $logBody);
+		
 
 		if (empty($requestParameters['blocking'])) {
 			$qItem->addResult($this->returnOK(self::STATUS_ENQUEUED, sprintf(__('Item #%d sent for processing', 'enable-media-replace'), $qItem->item_id)));

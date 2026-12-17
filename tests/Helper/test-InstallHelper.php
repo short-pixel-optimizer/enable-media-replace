@@ -14,6 +14,7 @@
 
 use EnableMediaReplace\InstallHelper;
 use EnableMediaReplace\Notices\NoticeController;
+use EnableMediaReplace\ShortPixelLogger\ShortPixelLogger;
 use EnableMediaReplace\ShortQ\ShortQ;
 
 class InstallHelperTest extends WP_UnitTestCase {
@@ -309,5 +310,76 @@ class InstallHelperTest extends WP_UnitTestCase {
 
 		$this->assertNull( InstallHelper::deactivatePlugin() );
 		$this->assertFalse( get_option( self::NOTICE_OPTION ) );
+	}
+
+	/*
+	 * The debug log.
+	 */
+
+	/**
+	 * Runs $callback with an empty uploads directory, in which emr() has
+	 * opened the debug log (`sp-logs/emr_log.php`), and points the logger back at
+	 * the log of the test run afterwards.
+	 *
+	 * @param callable $callback Receives the uploads directory.
+	 */
+	private function with_debug_log( $callback ) {
+		$this->assertTrue( ShortPixelLogger::debugIsActive(), 'SHORTPIXEL_DEBUG is set by the test bootstrap.' );
+		$sandbox = get_temp_dir() . 'emr-install-log-' . uniqid();
+		mkdir( $sandbox );
+		$filter = function ( $dirs ) use ( $sandbox ) {
+			$dirs['basedir'] = $sandbox;
+			return $dirs;
+		};
+		add_filter( 'upload_dir', $filter );
+
+		try {
+			emr();
+			ShortPixelLogger::addError( 'logged before the hook' );
+			$this->assertFileExists( $sandbox . '/sp-logs/emr_log.php', 'Precondition: the log exists.' );
+			$this->assertFileExists( $sandbox . '/sp-logs/emr_log-key.php', 'Precondition: its key exists.' );
+			$callback( $sandbox );
+		} finally {
+			remove_filter( 'upload_dir', $filter );
+			emr();
+			foreach ( array( '/sp-logs/emr_log.php', '/sp-logs/emr_log-key.php', '/sp-logs/.htaccess', '/emr_log', '/photo.jpg' ) as $file ) {
+				if ( file_exists( $sandbox . $file ) ) {
+					unlink( $sandbox . $file );
+				}
+			}
+			if ( is_dir( $sandbox . '/sp-logs' ) ) {
+				rmdir( $sandbox . '/sp-logs' );
+			}
+			rmdir( $sandbox );
+		}
+	}
+
+	/**
+	 * Also the unprotected `emr_log` that earlier versions wrote in the
+	 * uploads directory itself.
+	 *
+	 * @dataProvider hooks_that_delete_the_logs
+	 */
+	public function test_the_hook_deletes_the_debug_log_its_directory_and_the_legacy_log( $hook ) {
+		$this->with_debug_log(
+			function ( $uploads ) use ( $hook ) {
+				file_put_contents( $uploads . '/emr_log', 'legacy log' );
+				file_put_contents( $uploads . '/photo.jpg', 'not a log' );
+
+				InstallHelper::$hook();
+
+				$this->assertFileDoesNotExist( $uploads . '/emr_log' );
+				$this->assertFileDoesNotExist( $uploads . '/sp-logs' );
+				$this->assertFileExists( $uploads . '/photo.jpg', 'Nothing else is touched.' );
+			}
+		);
+	}
+
+	public function hooks_that_delete_the_logs() {
+		return array(
+			'activation'   => array( 'activatePlugin' ),
+			'deactivation' => array( 'deactivatePlugin' ),
+			'uninstall'    => array( 'unInstallPlugin' ),
+		);
 	}
 }

@@ -166,6 +166,7 @@ class DebugController
 			'EMR_CAPABILITY' => defined('EMR_CAPABILITY') ? EMR_CAPABILITY : 'not defined',
 			'Debug active'   => Log::debugIsActive(),
 			'Has API key'    => \EnableMediaReplace\ApiKeyManager::getInstance()->hasApiKey(),
+			'Debug URL'  =>  Log::getLogUrl(), 
 		);
 	}
 

@@ -290,7 +290,7 @@ class RemoveBackgroundFlowTest extends EMR_AjaxTestCase {
 		$this->assertSame( 'http://api.shortpixel.com/v2/free-reducer.php', $request['url'] );
 		$this->assertSame(
 			array(
-				'plugin_version' => 'EMR4.2.0',
+				'plugin_version' => 'EMR' . EMR_VERSION,
 				'bg_remove'      => '#ff000050',
 				'urllist'        => array( urlencode( esc_url( wp_get_original_image_url( $id ) ) ) ),
 				'lossy'          => 0,
@@ -317,7 +317,7 @@ class RemoveBackgroundFlowTest extends EMR_AjaxTestCase {
 		$this->assertObjectNotHasProperty( 'key', $result, 'No stored result: the apply step requests again.' );
 		$this->assertMatchesRegularExpression( '/^' . preg_quote( MockEmrApi::DOWNLOAD_BASE, '/' ) . '.*\?ts=\d+$/', $result->image );
 		$this->assertSame( wp_get_original_image_url( $id ), $result->url );
-		$this->assertSame( ' plugin_version:EMR4.2.0  bg_remove:#ff000050  lossy:0 ', $result->settings );
+		$this->assertSame( ' plugin_version:EMR' . EMR_VERSION . '  bg_remove:#ff000050  lossy:0 ', $result->settings );
 		global $wpdb;
 		$this->assertSame( '0', (string) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_emr\\_%' AND option_name <> '_transient_emr_ai_credits'" ), 'No preview transient.' );
 	}
@@ -655,7 +655,7 @@ class RemoveBackgroundFlowTest extends EMR_AjaxTestCase {
 
 		$this->assertSame(
 			array(
-				'plugin_version' => 'EMR4.2.0',
+				'plugin_version' => 'EMR' . EMR_VERSION,
 				'bg_remove'      => '1',
 				'urllist'        => array( urlencode( esc_url( wp_get_original_image_url( $id ) ) ) ),
 				'lossy'          => 0,
@@ -673,7 +673,7 @@ class RemoveBackgroundFlowTest extends EMR_AjaxTestCase {
 		$this->assertTrue( $result->success );
 		$this->assertSame(
 			array(
-				'plugin_version'   => 'EMR4.2.0',
+				'plugin_version'   => 'EMR' . EMR_VERSION,
 				'bg_remove'        => '1',
 				'urllist'          => array( urlencode( esc_url( wp_get_original_image_url( $id ) ) ) ),
 				'lossy'            => 0,

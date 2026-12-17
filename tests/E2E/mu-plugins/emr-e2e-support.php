@@ -328,6 +328,7 @@ function emr_e2e_apply_seed() {
 	}
 
 	$seed = array(
+		'emr_version'     => EMR_VERSION,
 		'attachment_id'   => (int) $attachment['id'],
 		'attachment_url'  => $attachment['url'],
 		'attachment_file' => $attachment['file'],

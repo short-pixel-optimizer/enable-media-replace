@@ -22,6 +22,8 @@ import { expect, type APIRequestContext, type Locator, type Page } from '@playwr
 
 /** The baseline content every test starts with (see emr_e2e_apply_seed()). */
 export type Seed = {
+	/** EMR_VERSION of the plugin under test. */
+	emr_version: string;
 	/** emr-seed.jpg, 800x600, with thumbnail / medium / medium_large sizes. */
 	attachment_id: number;
 	attachment_url: string;

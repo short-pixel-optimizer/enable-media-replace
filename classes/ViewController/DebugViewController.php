@@ -10,6 +10,7 @@ if (! defined('ABSPATH')) {
 	exit;
 }
 
+use EnableMediaReplace\ShortPixelLogger\ShortPixelLogger as Log;
 use EnableMediaReplace\Controller\DebugController;
 use EnableMediaReplace\ViewController;
 

@@ -19,6 +19,7 @@ require_once __DIR__ . '/BulkTestHelpers.php';
 use EnableMediaReplace\Controller\Bulk\BulkApi;
 use EnableMediaReplace\Model\Bulk\BulkImage;
 use EnableMediaReplace\Model\Bulk\QueueItem;
+use EnableMediaReplace\ShortPixelLogger\ShortPixelLogger;
 
 class BulkApiTest extends WP_UnitTestCase {
 
@@ -288,6 +289,36 @@ class BulkApiTest extends WP_UnitTestCase {
 
 		$this->assertSame( BulkApi::STATUS_UNCHANGED, $q->result()->apiStatus, 'Pending keeps the item waiting.' );
 		$this->assertFalse( $q->result()->is_done );
+	}
+
+	/** The log is for support: it holds the requests, never the API key they carry. */
+	public function test_the_api_key_is_never_logged() {
+		update_option( 'emr_shortpixel_api_key', 'abcdEFGHIJKLMNOPwxyz' );
+		$q            = $this->item( 'remove_background', array( 'urls' => array( 'https://example.org/a.jpg' ), 'paramlist' => array( 'bg_remove' => 1, 'refresh' => true ) ) );
+		$this->answer = function () {
+			return $this->response( array( array( 'Status' => array( 'Code' => '1', 'Message' => 'Pending' ), 'OriginalURL' => 'https://example.org/a.jpg' ) ) );
+		};
+		$items = new ReflectionProperty( ShortPixelLogger::class, 'items' );
+		$items->setAccessible( true );
+		$logger = ShortPixelLogger::getInstance();
+		$saved  = $items->getValue( $logger );
+		$items->setValue( $logger, array() );
+
+		try {
+			$this->api->processActionItem( $q );
+			$logged = '';
+			foreach ( $items->getValue( $logger ) as $item ) {
+				$logged .= print_r( $item->getData(), true );
+			}
+		} finally {
+			$items->setValue( $logger, $saved );
+		}
+
+		$this->assertSame( 'abcdEFGHIJKLMNOPwxyz', $this->requests[1]['body']['key'], 'Sentinel: the key is sent.' );
+		$this->assertStringContainsString( 'Dumping item from remote cache', $logged, 'Sentinel: the cleanup request is logged.' );
+		$this->assertStringContainsString( 'Bulk API request sent to ', $logged, 'Sentinel: the reducer request is logged.' );
+		$this->assertStringContainsString( '[plugin_version] => EMR' . EMR_VERSION, $logged, 'Sentinel: the request body is logged.' );
+		$this->assertStringNotContainsString( 'abcdEFGHIJKLMNOPwxyz', $logged );
 	}
 
 	public function test_processActionItem_later_tries_do_not_refresh_and_send_upscale_instead_of_bg_remove() {

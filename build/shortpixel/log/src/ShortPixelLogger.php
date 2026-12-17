@@ -38,10 +38,26 @@ namespace EnableMediaReplace\ShortPixelLogger;
  * Log file: the consumer sets it with setLogPath() right after getInstance()
  * when debugIsActive() is true (the plugins use their uploads or backup
  * directory). Without that, the first write defaults to
- * `<uploads basedir>/<first namespace segment>.log`. The file is opened once
- * in append mode and the handle is kept for the request; when the directory
- * or file is not writable the problem is reported through error_log() and
- * writing is skipped silently afterwards.
+ * `<uploads basedir>/<first namespace segment>.log.php`. The file is opened
+ * once in append mode and the handle is kept for the request; when the
+ * directory or file is not writable the problem is reported through
+ * error_log() and writing is skipped silently afterwards.
+ *
+ * Protection: the log cannot be read by requesting the file. It always has a
+ * `.php` extension (setLogPath() adds it) and starts with an exit()
+ * statement. A missing log directory is created, one level deep, with a
+ * .htaccess that denies access; a directory that exists already is not
+ * touched, because it can be the uploads directory itself. Consumers should
+ * therefore pass a path in a subdirectory of their own. The file is read
+ * through outputLog() with the key stored in `<log name>-key.php` next to it,
+ * or over HTTP through the `<first namespace segment>-log` AJAX action, which
+ * takes that key in the `key` parameter. Both also require an administrator
+ * (a network administrator on multisite), because logging through the
+ * `SHORTPIXEL_DEBUG` constant involves no user check. getLogUrl() returns the
+ * full URL. The consumer must have set the same log path in that request.
+ * deleteLog() removes the log and everything created for it; the logger never
+ * does that by itself, so consumers call it when debugging ends, for example
+ * on plugin deactivation.
  *
  * Manual mode: when enabled through the request parameter, initView() (on
  * `init`) schedules loadView() on `admin_footer`, which builds the link to
@@ -56,6 +72,7 @@ namespace EnableMediaReplace\ShortPixelLogger;
  * build does not rewrite them.
  *
  * Fires no hooks. Registers callbacks on the WordPress core actions
+ * `wp_ajax_<first namespace segment>-log` (ajaxOutputLog(), always),
  * `wp_loaded` (msCheckUserLevel(), multisite manual mode only), `init`
  * (initView()) and `admin_footer` (loadView()). monitorHooks() can wrap
  * arbitrary filters for logging, but $hooks is empty so it never runs.
@@ -71,7 +88,7 @@ namespace EnableMediaReplace\ShortPixelLogger;
  *       $logPath while it is still false (no path is set at construction),
  *       so the log is never reset and PHP warns about an empty filename.
  *       Suggested fix: perform the reset in setLogPath() or on the first
- *       getWriteFile() call.
+ *       getWriteFile() call, and keep LoggerUtils::GUARD as the first line.
  */
 class ShortPixelLogger
 {
@@ -213,7 +230,7 @@ class ShortPixelLogger
    * request parameter and constant. The request parameter is only honoured
    * for administrators; on multisite that check waits for `wp_loaded`. When
    * active, initView() is scheduled on `init`, when the current user is
-   * known.
+   * known. The AJAX action that outputs the log is registered always.
    *
    * @return void
    */
@@ -224,6 +241,8 @@ class ShortPixelLogger
 
     $ns = __NAMESPACE__;
     $this->namespace = substr($ns, 0, strpos($ns, '\\')); // try to get first part of namespace
+
+    add_action('wp_ajax_' . $this->getAjaxAction(), array($this, 'ajaxOutputLog'));
 
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- This is not a form
     if (is_multisite() && isset($_REQUEST['SHORTPIXEL_DEBUG']))
@@ -347,49 +366,172 @@ class ShortPixelLogger
   }
 
   /**
-   * Returns the link to the log file for the debug box.
+   * Returns the full URL that shows the log in a browser.
    *
-   * The URL of the file when it lives inside the uploads directory of the
-   * current site or, failing that, inside the content directory (on a
-   * multisite subsite a consumer may keep one log for the network above
-   * the site's own uploads directory); otherwise the path itself.
-   * Unescaped; the template escapes it on output. A plain link, without a
-   * `view-source:` prefix: browsers do not follow links to that scheme.
+   * For the debug box and for consumers that show the link elsewhere. Opens
+   * with a plain GET request in a browser where an administrator is logged
+   * in. Points at the AJAX action handled by ajaxOutputLog(), with the key of the
+   * log file; the file itself cannot be requested. The link carries
+   * `SHORTPIXEL_DEBUG`, because consumers only set their log path when
+   * debugging is active. Unescaped: escape it on output.
    *
-   * On multisite only network administrators get the link: the log can
-   * hold entries of every site of the network, and the debug box is shown
-   * to the administrators of a single site too.
-   *
-   * @return string Empty when no log path is set, or on multisite for a
-   *                user who cannot manage the network.
+   * @return string Empty when no log path is set, when the log has no key
+   *                yet (nothing was opened), or when the current user may not
+   *                read the log.
    */
-  protected function getLogLink()
+  public static function getLogUrl()
   {
-    $logPath = $this->logPath;
+    $log = self::getInstance();
+    $logPath = $log->logPath;
 
+    if (! is_string($logPath) || '' === $logPath || ! $log->userCanReadLog()) {
+      return '';
+    }
+
+    $key = LoggerUtils::readKey($logPath);
+    if ('' === $key) {
+      return '';
+    }
+
+    return add_query_arg(array(
+      'action' => $log->getAjaxAction(),
+      'key' => $key,
+      'SHORTPIXEL_DEBUG' => DebugItem::LEVEL_ERROR,
+    ), admin_url('admin-ajax.php'));
+  }
+
+  /**
+   * Tells whether the current user may read the log.
+   *
+   * On multisite only network administrators may: the log can hold entries of
+   * every site of the network.
+   *
+   * @return bool
+   */
+  protected function userCanReadLog()
+  {
+    if (false === $this->checkUserLevel()) {
+      return false;
+    }
+
+    return ! is_multisite() || current_user_can('manage_network_options');
+  }
+
+  /**
+   * Returns the name of the AJAX action that outputs the log.
+   *
+   * @return string `<first namespace segment>-log`.
+   */
+  protected function getAjaxAction()
+  {
+    return $this->namespace . '-log';
+  }
+
+  /**
+   * Returns the log path used when the consumer sets none.
+   *
+   * @return string
+   */
+  protected function getDefaultLogPath()
+  {
+    $upload_dir = wp_upload_dir(null, false, false);
+    return LoggerUtils::ensurePhpExtension($upload_dir['basedir'] . '/' . $this->namespace . '.log');
+  }
+
+  /**
+   * Prints the contents of the log file when the key is right and the current
+   * user may read the log.
+   *
+   * The entry point for reading the log. Sends no headers and does not end
+   * the request; ajaxOutputLog() does that for the HTTP variant.
+   *
+   * @param string $uniqueKey Key stored next to the log file.
+   * @return bool False, with nothing printed, when the user or the key is
+   *              refused or there is no log file.
+   */
+  public static function outputLog($uniqueKey)
+  {
+    $log = self::getInstance();
+    if (! $log->userCanReadLog()) {
+      return false;
+    }
+
+    $logPath = $log->logPath;
     if (! is_string($logPath) || '' === $logPath) {
-      return '';
+      $logPath = $log->getDefaultLogPath();
     }
 
-    if (is_multisite() && ! current_user_can('manage_network_options')) {
-      return '';
+    $key = LoggerUtils::readKey($logPath);
+    if ('' === $key || ! is_string($uniqueKey) || ! hash_equals($key, $uniqueKey)) {
+      return false;
     }
 
-    $uploads = wp_get_upload_dir();
-    $uploadBase = trailingslashit($uploads['basedir']);
+    return LoggerUtils::printLogFile($logPath);
+  }
 
-    if (0 === strpos($logPath, $uploadBase)) { // Simple as it should, filepath and basedir share.
-      // Replace file location with url location.
-      return trailingslashit($uploads['baseurl']) . substr($logPath, strlen($uploadBase));
+  /**
+   * Deletes the log file, its key and the directory created for it.
+   *
+   * For consumers to call when debugging ends, for example from their
+   * deactivation hook. The directory is only removed when the logger created
+   * it and nothing else is left in it. When it is the current log, nothing
+   * more is written in this request, so later log calls do not bring the file
+   * back; setLogPath() starts a new log.
+   *
+   * Does no user check, so that it also works from WP-CLI and cron: call it
+   * only from code that has verified the request.
+   *
+   * @param string|null $logPath Path as passed to setLogPath(). Default the
+   *                             current log, or the default path when none is
+   *                             set; pass it when the path is only set while
+   *                             debugging is active.
+   * @return bool True when the log and key are gone, also when there were
+   *              none; false when a file could not be deleted or is not a log
+   *              file of this logger.
+   */
+  public static function deleteLog($logPath = null)
+  {
+    $log = self::getInstance();
+    $currentPath = (is_string($log->logPath) && '' !== $log->logPath) ? $log->logPath : $log->getDefaultLogPath();
+    $logPath = (is_string($logPath) && '' !== $logPath) ? LoggerUtils::ensurePhpExtension($logPath) : $currentPath;
+
+    if ($logPath === $currentPath) {
+      if (is_resource($log->logFile)) {
+        fclose($log->logFile);
+      }
+      $log->logPath = $logPath; // keeps the first write from picking the default path again.
+      $log->logFile = false;
     }
 
-    $contentBase = trailingslashit(WP_CONTENT_DIR);
+    return LoggerUtils::deleteLogFiles($logPath);
+  }
 
-    if (0 === strpos($logPath, $contentBase)) {
-      return content_url(substr($logPath, strlen($contentBase)));
+  /**
+   * AJAX callback: outputs the log as plain text and ends the request.
+   *
+   * Public because it is a hook callback; not meant to be called directly.
+   * Reads the key from the `key` request parameter and answers 403 when it is
+   * wrong, the user is not an administrator or there is no log. Plain text with nosniff, so that markup in the
+   * log is never rendered.
+   *
+   * @return void
+   */
+  public function ajaxOutputLog()
+  {
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- Read-only, protected by the key and a capability check.
+    $key = (isset($_REQUEST['key']) && is_string($_REQUEST['key'])) ? sanitize_text_field(wp_unslash($_REQUEST['key'])) : '';
+
+    if (! headers_sent()) {
+      nocache_headers();
+      header('Content-Type: text/plain; charset=utf-8');
+      header('X-Content-Type-Options: nosniff');
     }
 
-    return $logPath;
+    if (false === self::outputLog($key)) {
+      wp_die('Access denied', '', array('response' => 403));
+    }
+
+    wp_die('', '', array('response' => null));
   }
 
   /**
@@ -416,12 +558,17 @@ class ShortPixelLogger
    * decided on `wp_loaded`). Consumers can therefore call this
    * unconditionally right after getInstance().
    *
-   * @param string $logPath Absolute path of the log file; its directory
-   *                        must exist and be writable.
+   * @param string $logPath Absolute path of the log file. `.php` is added
+   *                        when it has another or no extension. A missing
+   *                        directory is created and secured when its parent
+   *                        exists.
    * @return void
    */
   public function setLogPath($logPath)
   {
+    if (is_string($logPath) && '' !== $logPath) {
+      $logPath = LoggerUtils::ensurePhpExtension($logPath);
+    }
     $this->logPath = $logPath;
 
     if ($this->is_active) {
@@ -438,7 +585,7 @@ class ShortPixelLogger
    * functions are not loaded yet or the current user is not an
    * administrator, so a `SHORTPIXEL_DEBUG` parameter from a visitor cannot
    * produce output. Picks the default log path on the first write when
-   * none is set: `<Namespace>.log` in the uploads base directory.
+   * none is set: `<Namespace>.log.php` in the uploads base directory.
    *
    * @param mixed $message Log message; arrays and objects are moved into the
    *                       data by DebugItem.
@@ -468,8 +615,7 @@ class ShortPixelLogger
 
     // Check where to log to.
     if ($this->logPath === false) {
-      $upload_dir = wp_upload_dir(null, false, false);
-      $this->setLogPath($upload_dir['basedir'] . '/' . $this->namespace . ".log");
+      $this->setLogPath($this->getDefaultLogPath());
     }
 
     $arg = array();
@@ -524,8 +670,9 @@ class ShortPixelLogger
    *
    * The handle is cached in $logFile; a failed attempt is cached as false so
    * the checks and error_log() calls happen once per request. The
-   * directory must exist and be writable, and an existing file must be
-   * writable; the file is created when missing.
+   * directory is created and secured when missing and must be writable, and
+   * an existing file must be writable and start with the exit() guard; the
+   * file and its key are created when missing.
    *
    * @param bool $reset True to close the cached handle and reopen $logPath.
    * @return resource|false Stream in append mode, or false when the
@@ -545,6 +692,17 @@ class ShortPixelLogger
     }
 
     $logDir = dirname($this->logPath);
+    if (false === is_dir($logDir))
+    {
+       $dirCreated = LoggerUtils::createLogDir($logDir);
+       if (false === $dirCreated)
+       {
+          error_log('ShortpixelLogger: Log Directory creation failed : ' . $logDir);   
+          $this->logFile = false; 
+          return false; 
+       }
+    }
+
     if (! is_dir($logDir) || ! is_writable($logDir)) {
       error_log('ShortpixelLogger: Log Directory is not writable : ' . $logDir);
       $this->logFile = false;
@@ -560,13 +718,15 @@ class ShortPixelLogger
       }
     }
 
-    $file = fopen($this->logPath, 'a');
+    $file = LoggerUtils::openLogFile($this->logPath);
 
     if ($file === false) {
-      error_log('ShortpixelLogger: File could not be opened / created: ' . $this->logPath);
+      error_log('ShortpixelLogger: File could not be opened / created, or has no exit() guard: ' . $this->logPath);
       $this->logFile = false;
       return $file;
     }
+
+    LoggerUtils::getUniqueKey($this->logPath); // creates the key with the log.
 
     $this->logFile = $file;
     return $file;
@@ -691,7 +851,7 @@ class ShortPixelLogger
     $template = $this->template;
 
     $view = $this->view;
-    $view->logLink = $this->getLogLink();
+    $view->logLink = self::getLogUrl();
     $view->namespace = $this->namespace;
     $controller = $this;
 
@@ -722,61 +882,21 @@ class ShortPixelLogger
   public function addMemoryLog($message, $args = array())
   {
     if (is_null($this->memoryLimit)) {
-      $this->memoryLimit = $this->unitToInt(ini_get('memory_limit'));
+      $this->memoryLimit = LoggerUtils::unitToInt(ini_get('memory_limit'));
     }
 
     $usage = memory_get_usage();
     $percentage = round(($usage / $this->memoryLimit) * 100, 2);
     $memmsg = sprintf(
       "( %s / %s - %s %%)",
-      $this->formatBytes($usage),
-      $this->formatBytes($this->memoryLimit),
+      LoggerUtils::formatBytes($usage),
+      LoggerUtils::formatBytes($this->memoryLimit),
       $percentage
     );
     $level = DebugItem::LEVEL_DEBUG;
     $this->addLog($message . ' ' . $memmsg, $level, $args);
   }
 
-  /**
-   * Converts a php.ini size such as `256M` to bytes.
-   *
-   * Recognises the `K`, `M` and `G` suffixes; a bare number is returned as
-   * is.
-   *
-   * @param string $s Size with optional unit suffix.
-   * @return int Bytes.
-   */
-  private function unitToInt($s)
-  {
-    return (int)preg_replace_callback('/(\-?\d+)(.?)/', function ($m) {
-      return $m[1] * pow(1024, strpos('BKMG', $m[2]));
-    }, strtoupper($s));
-  }
-
-  /**
-   * Formats a byte count with a `K`/`M`/`G`/`T` suffix.
-   *
-   * @param int $size      Bytes.
-   * @param int $precision Decimals to keep.
-   * @return string|int Formatted size, or 0 for zero or a non-finite
-   *                    result.
-   */
-  private function formatBytes($size, $precision = 2)
-  {
-    $base = log($size, 1024);
-    $suffixes = array('', 'K', 'M', 'G', 'T');
-
-    if (0 === $size) {
-      return 0;
-    }
-
-    $calculation = pow(1024, $base - floor($base));
-    if (is_nan($calculation)) {
-      return 0;
-    }
-
-    return round($calculation, $precision) . ' ' . $suffixes[floor($base)];
-  }
 
   /**
    * Logs at DebugItem::LEVEL_ERROR.

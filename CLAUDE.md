@@ -104,7 +104,7 @@ is in progress.
   `EMR_ROOT_FILE` and `EMR_CAPABILITY`, requires `build/shortpixel/autoload.php`
   and every file under `classes/` explicitly (there is no PSR-4 autoloader
   for the plugin's own classes), exposes the `emr()` accessor and registers
-  the deactivation and uninstall hooks on `InstallHelper`.
+  the activation, deactivation and uninstall hooks on `InstallHelper`.
 - `classes/emr-plugin.php`: `EnableMediaReplacePlugin`, the singleton
   returned by `emr()`. Hooks `init` (`runtime()`) and `admin_init`
   (`adminInit()`).
@@ -112,7 +112,8 @@ is in progress.
 ### Initialization Flow
 
 1. Require time: every class file is loaded; `emr()` creates the singleton
-   and points the logger at `wp-content/uploads/emr_log` when debugging is on.
+   and points the logger at `wp-content/uploads/sp-logs/emr_log.php` when debugging
+   is on.
 2. `init`: `runtime()` registers the `[file_modified]` shortcode for everyone,
    then returns unless the current user passes the `EMR_CAPABILITY` check
    (default: `upload_files`). For allowed users it instantiates `Externals`
@@ -190,7 +191,7 @@ classes/
                              (SPIO's EnvironmentModel budget checks; filters emr/process/max_memory, emr/process/max_execution)
   externals.php            - Externals: loads the integrations below
   external/                - Elementor, WPBakery, SiteOrigin, WP Offload Media, the upsell installer
-  installHelper.php        - deactivation and uninstall
+  installHelper.php        - activation, deactivation and uninstall
   compat.php               - polyfills for old WordPress versions
 views/                     - PHP templates (screen, prepare-remove-background, prepare-upscale,
                              shortpixel-account (the collapsible API key row of the bulk page and both

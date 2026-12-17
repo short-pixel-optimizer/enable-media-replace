@@ -278,7 +278,7 @@ class UpscaleFlowTest extends EMR_AjaxTestCase {
 		$this->assertSame( 'http://api.shortpixel.com/v2/free-reducer.php', $request['url'] );
 		$this->assertSame(
 			array(
-				'plugin_version' => 'EMR4.2.0',
+				'plugin_version' => 'EMR' . EMR_VERSION,
 				'urllist'        => array( urlencode( esc_url( wp_get_original_image_url( $id ) ) ) ),
 				'lossy'          => 0,
 				'refresh'        => true,
@@ -297,7 +297,7 @@ class UpscaleFlowTest extends EMR_AjaxTestCase {
 		$this->assertObjectNotHasProperty( 'key', $result );
 		$this->assertMatchesRegularExpression( '/^' . preg_quote( MockEmrApi::DOWNLOAD_BASE, '/' ) . '.*\?ts=\d+$/', $result->image );
 		$this->assertSame( wp_get_original_image_url( $id ), $result->url );
-		$this->assertSame( ' plugin_version:EMR4.2.0  lossy:0  upscale:2 ', $result->settings );
+		$this->assertSame( ' plugin_version:EMR' . EMR_VERSION . '  lossy:0  upscale:2 ', $result->settings );
 	}
 
 	public function test_preview_leaves_the_remove_background_settings_alone() {
@@ -348,7 +348,7 @@ class UpscaleFlowTest extends EMR_AjaxTestCase {
 		$this->assertSame( $id, $reducer[0]['request']['item_id'] );
 		$this->assertSame( 3, $reducer[0]['request']['upscale'] );
 		$this->assertArrayNotHasKey( 'bg_remove', $reducer[0]['request'] );
-		$this->assertSame( ' plugin_version:EMR4.2.0  lossy:0  upscale:3  key:' . self::API_KEY . '  item_id:' . $id . ' ', $result->settings );
+		$this->assertSame( ' plugin_version:EMR' . EMR_VERSION . '  lossy:0  upscale:3  key:' . self::API_KEY . '  item_id:' . $id . ' ', $result->settings );
 	}
 
 	// ---------------------------------------------------------------------

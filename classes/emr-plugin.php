@@ -285,7 +285,8 @@ class EnableMediaReplacePlugin
      * Returns the singleton, creating it on first call.
      *
      * On every call, when the bundled logger's debug mode is active, it also
-     * sets the log path to `emr_log` in the uploads base directory.
+     * sets the log path to `sp-logs/emr_log` in the uploads base directory
+     * (the logger adds `.php`).
      *
      * @return EnableMediaReplacePlugin
      */
@@ -299,7 +300,7 @@ class EnableMediaReplacePlugin
         if (Log::debugIsActive()) {
             $uploaddir = wp_upload_dir(null, false, false);
             if (isset($uploaddir['basedir'])) {
-                $log->setLogPath(trailingslashit($uploaddir['basedir']) . "emr_log");
+                $log->setLogPath(trailingslashit($uploaddir['basedir']) . "sp-logs/emr_log");
             }
         }
         return self::$instance;

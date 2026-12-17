@@ -675,6 +675,5 @@ documentation confirms them; none is numbered here and none is changed.
   `emr_remote_notice` transient.
 - `views/error.php` resolves one string with the `shortpixel-image-optimiser`
   text domain (`ERROR_DIRECTORY_SECURITY` description).
-- `Api::request()` hard-codes `plugin_version => 'EMR4.2.0'`.
 - `EnableMediaReplacePlugin::get_modified_date()` is marked by its own
   `@todo` as returning the wrong timezone.

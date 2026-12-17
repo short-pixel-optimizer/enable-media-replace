@@ -131,7 +131,7 @@ test.describe('Upscale', () => {
 		const answer = await preview(page, screen);
 		expect(answer.success).toBe(true);
 		expect(answer.image).toMatch(/^https:\/\/api\.shortpixel\.com\/f\/[0-9a-f]+-lossless\.jpg\?ts=\d+$/);
-		expect(answer.settings).toBe(' plugin_version:EMR4.2.0  lossy:0  upscale:3 ');
+		expect(answer.settings).toBe(` plugin_version:EMR${emr.seed.emr_version}  lossy:0  upscale:3 `);
 
 		await expect(screen.resultImage).toHaveAttribute('src', answer.image as string);
 		await expect

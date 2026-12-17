@@ -36,7 +36,7 @@ if ( ! file_exists( "{$_tests_dir}/includes/functions.php" ) ) {
  * SHORTPIXEL_DEBUG is the log level (4 = debug, every message), and
  * SHORTPIXEL_DEBUG_TARGET sends the log to a file instead of nowhere.
  * EnableMediaReplacePlugin::get() points the logger at
- * `<uploads basedir>/emr_log` whenever debugging is active, which inside
+ * `<uploads basedir>/sp-logs/emr_log.php` whenever debugging is active, which inside
  * the container is the test install's uploads directory under /tmp, so the
  * log never lands in the repository and never reaches the PHPUnit output.
  */
