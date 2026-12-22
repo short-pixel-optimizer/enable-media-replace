@@ -32,7 +32,7 @@ Integration-config suites, declared in `phpunit-integration.xml`, bootstrap
 | Testsuite             | Path                         | Covers                                                  |
 |-----------------------|------------------------------|---------------------------------------------------------|
 | `Integration`         | `tests/Integration/`         | the replace flows against the real WordPress runtime     |
-| `IntegrationIsolated` | one file in `tests/Integration/` | tests that `define()` constants and must run alone   |
+| `IntegrationIsolated` | two files in `tests/Integration/` | tests that `define()` constants or set `open_basedir` and must run alone |
 | `Compat`              | `tests/Compat/`              | third-party plugins active                               |
 | `Multisite`           | `tests/Multisite/`           | `WP_MULTISITE=1`                                         |
 | `Smoke`               | `tests/Smoke/`               | the real ShortPixel API, opt-in, never in CI             |
@@ -137,6 +137,14 @@ excluded from the main `Integration` suite and runs as the separate
 `IntegrationIsolated` testsuite, with `@runInSeparateProcess` where one
 constant shape must not meet another. `bin/test.sh --integration` makes both
 phpunit invocations automatically, and so does the CI `integration` job.
+
+`tests/Integration/test-RestrictedBasedirReplace.php` is the second and last
+file of `IntegrationIsolated`: it sets `open_basedir`, which PHP only lets a
+script tighten, so nothing may run after it in the same process. Its tests
+need a symlink at the file system root, made before `open_basedir` is set.
+The test container runs as root and makes it; the CI runner does not, so
+**CI skips every test of this file** and only a local `bin/test.sh
+--integration` run tells whether they pass.
 
 The suite also covers the EMR side of the SPIO contract without SPIO
 installed: `wp_handle_replace` fires with the `post_id` before the swap,

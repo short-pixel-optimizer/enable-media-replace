@@ -65,7 +65,7 @@ Repository paths used below:
 array `[general_cap, own_files_cap]`), requires `build/shortpixel/autoload.php`
 and every class file explicitly (no PSR-4 autoloading for `classes/`), exposes
 the `emr()` accessor returning the `EnableMediaReplacePlugin` singleton, and
-registers deactivation and uninstall hooks on `InstallHelper`.
+registers activation, deactivation and uninstall hooks on `InstallHelper`.
 
 `EnableMediaReplacePlugin` (`classes/emr-plugin.php`, 29 methods) hooks `init`
 and `admin_init`. On `init` it registers the `[file_modified]` shortcode, then
@@ -429,8 +429,8 @@ Integration, `phpunit-integration.xml`, bootstrap `tests/Integration/bootstrap.p
 
 | Suite | Directory |
 |---|---|
-| `Integration` | `tests/Integration` minus the isolated file |
-| `IntegrationIsolated` | `tests/Integration/test-ConstantsAndFilters.php` (tests that `define()` `EMR_CAPABILITY` and friends) |
+| `Integration` | `tests/Integration` minus the two isolated files |
+| `IntegrationIsolated` | `tests/Integration/test-ConstantsAndFilters.php` (tests that `define()` `EMR_CAPABILITY` and friends), then `tests/Integration/test-RestrictedBasedirReplace.php` (sets `open_basedir`, which a script cannot restore; always the last file) |
 | `Compat` | `tests/Compat` |
 | `Multisite` | `tests/Multisite` |
 | `Smoke` | `tests/Smoke` |

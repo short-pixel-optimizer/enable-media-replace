@@ -440,6 +440,15 @@ class ReplaceController
 	 *       already gone (step 6) and the attachment points to a missing file. Suggested fix:
 	 *       in MODE_REPLACE, let removeCurrent() keep the main file, which the move
 	 *       overwrites, so that only the sizes are gone before the new file is in place.
+	 * @todo Step 3 never returns when the filesystem module counts the temporary upload as
+	 *       outside open_basedir while PHP can reach it (the `emr/file/basedir_check` filter
+	 *       answering true, or a host where the module's check is wrong): FileModel::delete()
+	 *       takes the file for missing, finds it on disk afterwards and asks is_writable(),
+	 *       which for a "missing" file probes with create() and delete(), and that delete()
+	 *       starts over. The request ends on the memory limit, and with debugging on every
+	 *       round adds a line to the log. Suggested fix: in the module, let delete() not ask
+	 *       is_writable() for a file it counts as missing (or let is_writable() answer false
+	 *       for a restricted path without the probe).
 	 *
 	 * @global \wpdb $wpdb Used for the direct guid update.
 	 * @hook action wp_handle_replace

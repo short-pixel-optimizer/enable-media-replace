@@ -53,7 +53,7 @@ class InstallHelper
 		 * its queue), the bulk logs option, the cached plan check, the bulk
 		 * processor key and the cached AI credits (as SPIO deletes `bulk-secret`
 		 * and `quotaData` on both hooks) and the promo banner dismissals option
-		 * (the module's own uninstall()).
+		 * (the module's own uninstall()). Last, the debug logs (deleteLogs()).
 		 *
 		 * Registered from the root file as 'uninstallPlugin'; the declared name
 		 * differs only in case, which PHP resolves.
@@ -87,7 +87,8 @@ class InstallHelper
 
 		/**
 		 * Deactivation callback: clears the stored admin notices, the bulk cron
-		 * event, the bulk processor key, the cached plan check and the cached AI credits.
+		 * event, the bulk processor key, the cached plan check and the cached AI
+		 * credits, and deletes the debug logs (deleteLogs()).
 		 *
 		 * NoticeController::resetNotices() deletes the `EnableMediaReplace-notices`
 		 * option, which holds persistent notices and their dismissal state, so a
@@ -125,7 +126,22 @@ class InstallHelper
 		 * Deletes the debug log with its key, and the unprotected `emr_log` that
 		 * earlier versions wrote in the uploads base directory.
 		 *
+		 * Both paths are built from the uploads base directory of the current
+		 * site, the one emr() points the logger at.
+		 *
 		 * @return void
+		 *
+		 * @todo Only activation, deactivation and uninstall call this, and
+		 *       WordPress runs none of them on a plugin update. A site that is
+		 *       updated keeps the unprotected `emr_log` of the earlier version,
+		 *       which can be requested by URL and may hold the API key (earlier
+		 *       versions logged the request body). Suggested fix: delete the
+		 *       legacy file once after an update too, for example on `admin_init`
+		 *       behind a stored version number.
+		 * @todo On multisite every site has its own uploads base directory and
+		 *       so its own log; a network-wide deactivation or the uninstall
+		 *       only deletes the log of the site it runs on. Suggested fix: loop
+		 *       over the sites, as for the options.
 		 */
 		private static function deleteLogs()
 		{
