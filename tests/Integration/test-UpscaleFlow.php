@@ -486,28 +486,54 @@ class UpscaleFlowTest extends EMR_AjaxTestCase {
 	}
 
 	/**
-	 * The same gap the remove-background flow pins for its own flag: the
-	 * shared AJAX endpoint consults neither useFeature('background') nor
-	 * useFeature('upscale'), so with `emr/feature/upscale` false the UI
-	 * hides every upscale entry point while the endpoint still sends an
-	 * upscale request to the reducer (spending the free quota or the
-	 * site's Unlimited key) and hands back a usable result. The
-	 * endpoint should refuse an `upscale` request when the feature is off.
-	 *
-	 * How to recognise the fix: `success` is false, no reducer request is
-	 * logged, and the assertions on the served request fail.
+	 * The shared AJAX endpoint checks the upscale flag for an `upscale`
+	 * request: with `emr/feature/upscale` false it answers the permission
+	 * error without sending anything to the API (no quota or key spent).
 	 */
-	public function test_the_ajax_preview_upscales_with_the_feature_filter_off_pinned_for_deferred_fix() {
+	public function test_the_ajax_preview_refuses_an_upscale_with_the_feature_filter_off_without_calling_the_api() {
 		list( $id ) = $this->image();
 		$this->addHook( 'emr/feature/upscale', '__return_false' );
 		emr()->adminInit();
 		$this->assertFalse( emr()->useFeature( 'upscale' ), 'Precondition: the feature is off.' );
+		$this->assertTrue( emr()->useFeature( 'background' ), 'Precondition: only the upscale flag is off.' );
+		$this->assertTrue( emr()->checkImagePermission( get_post( $id ) ), 'Precondition: the user may edit the attachment.' );
+		$settings = get_option( 'enable_media_replace', 'absent' );
 
 		$result = $this->preview( $id, '2' );
 
-		$this->assertTrue( $result->success, 'Pinned: the request is served.' );
-		$this->assertCount( 1, $this->api->requestsTo( 'free-reducer.php' ) );
-		$this->assertSame( 2, $this->api->lastRequest()['request']['upscale'] );
-		$this->assertStringStartsWith( MockEmrApi::DOWNLOAD_BASE, $result->image );
+		$this->assertEquals(
+			(object) array(
+				'success' => false,
+				'image'   => null,
+				'message' => 'No permission for user',
+			),
+			$result
+		);
+		$this->assertSame( array(), $this->api->getRequests(), 'No API call.' );
+		$this->assertSame( $settings, get_option( 'enable_media_replace', 'absent' ), 'Nothing saved.' );
+	}
+
+	/**
+	 * An author-restricted user, for whom useFeature('upscale') is false
+	 * and every upscale entry point is hidden, gets the permission error
+	 * from the AJAX preview, and nothing is sent to the API.
+	 */
+	public function test_the_ajax_preview_refuses_an_upscale_for_an_author_restricted_user_without_calling_the_api() {
+		list( , $id ) = $this->authorWithImage();
+		$this->assertFalse( emr()->useFeature( 'upscale' ), 'Precondition: the feature is off for this user.' );
+		$settings = get_option( 'enable_media_replace', 'absent' );
+
+		$result = $this->preview( $id, '2' );
+
+		$this->assertEquals(
+			(object) array(
+				'success' => false,
+				'image'   => null,
+				'message' => 'No permission for user',
+			),
+			$result
+		);
+		$this->assertSame( array(), $this->api->getRequests(), 'No API call.' );
+		$this->assertSame( $settings, get_option( 'enable_media_replace', 'absent' ), 'Nothing saved.' );
 	}
 }

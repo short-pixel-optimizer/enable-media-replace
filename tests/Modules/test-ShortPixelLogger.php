@@ -477,19 +477,22 @@ class ShortPixelLoggerTest extends WP_UnitTestCase {
 
 	/**
 	 * A log directory that cannot be created, here because its parent is
-	 * missing too, disables writing: the reason goes to the PHP error log,
-	 * nothing is written and nothing is thrown.
+	 * a plain file (missing parents are created), disables writing: the
+	 * reason goes to the PHP error log, nothing is written and nothing is
+	 * thrown.
 	 */
 	public function test_setLogPath_to_missing_directory_disables_writing() {
 		$php_errors = $this->sandbox . '/php-errors.log';
 		$this->set_ini( 'error_log', $php_errors );
+		file_put_contents( $this->sandbox . '/missing', 'not a directory' );
 		$logger = ShortPixelLogger::getInstance();
 
 		$logger->setLogPath( $this->sandbox . '/missing/log/emr.log' );
 		ShortPixelLogger::addError( 'goes nowhere' );
 
 		$this->assertFalse( $this->get_prop( $logger, 'logFile' ) );
-		$this->assertFileDoesNotExist( $this->sandbox . '/missing' );
+		$this->assertFalse( is_dir( $this->sandbox . '/missing' ) );
+		$this->assertSame( 'not a directory', file_get_contents( $this->sandbox . '/missing' ) );
 		$this->assertStringContainsString( 'ShortpixelLogger: Log Directory creation failed : ' . $this->sandbox . '/missing/log', file_get_contents( $php_errors ) );
 		$this->assertCount( 1, $this->get_prop( $logger, 'items' ), 'The item is still kept in memory.' );
 	}

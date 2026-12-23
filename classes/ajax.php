@@ -18,7 +18,7 @@ use EnableMediaReplace\Controller\Bulk\BulkAjaxController;
  *
  * | Action                         | Handler             | Checks                                                   |
  * |--------------------------------|---------------------|----------------------------------------------------------|
- * | wp_ajax_emr_remove_background  | remove_background() | nonce verified against `$_POST['action']` (so action `emr_remove_background`); then Api::request() checks checkImagePermission() |
+ * | wp_ajax_emr_remove_background  | remove_background() | nonce verified against `$_POST['action']` (so action `emr_remove_background`); then Api::request() checks checkImagePermission() and useFeature() |
  * | wp_ajax_emr_save_api_key       | save_api_key()      | `manage_options`, nonce `emr_save_api_key`               |
  * | wp_ajax_emr_delete_api_key     | delete_api_key()    | `manage_options`, nonce `emr_save_api_key`               |
  *
@@ -63,7 +63,7 @@ class Ajax {
 	 * After check_nonce(), passes the whole `$_POST` to Api::request() and sends the result
 	 * object with wp_send_json() (no success/data wrapper). A failed nonce ends the request
 	 * with the plain text "Wrong nonce". There is no capability check here; Api::request()
-	 * checks checkImagePermission() on the attachment.
+	 * checks checkImagePermission() on the attachment and useFeature() for the operation.
 	 *
 	 * @hook action wp_ajax_emr_remove_background
 	 * @return never Ends the request.

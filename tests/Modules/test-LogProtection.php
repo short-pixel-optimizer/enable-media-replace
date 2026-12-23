@@ -157,11 +157,26 @@ class LogProtectionTest extends WP_UnitTestCase {
 		$this->assertFileDoesNotExist( $this->sandbox . '/.htaccess' );
 	}
 
-	public function test_the_directory_is_not_created_recursively() {
+	/** Missing parents are created too; only the log directory itself is denied, not its parents. */
+	public function test_missing_parents_are_created_and_only_the_log_directory_gets_htaccess() {
 		$this->logger->setLogPath( $this->sandbox . '/a/b/current' );
 
-		$this->assertFileDoesNotExist( $this->sandbox . '/a' );
-		$this->assertStringContainsString( 'Log Directory creation failed', file_get_contents( $this->sandbox . '/php-errors.txt' ) );
+		$this->assertSame( $this->sandbox . '/a/b/current.php', ShortPixelLogger::getLogPath() );
+		$this->assertFileExists( $this->sandbox . '/a/b/current.php' );
+		$this->assertFileExists( $this->sandbox . '/a/b/.htaccess' );
+		$this->assertFileDoesNotExist( $this->sandbox . '/a/.htaccess' );
+		$this->assertSame( array( 'b' ), array_values( array_diff( scandir( $this->sandbox . '/a' ), array( '.', '..' ) ) ) );
+	}
+
+	/** A directory that cannot be created, here because a parent is a plain file, is reported to the PHP error log. */
+	public function test_a_directory_that_cannot_be_created_logs_the_reason() {
+		file_put_contents( $this->sandbox . '/a', 'not a directory' );
+
+		$this->logger->setLogPath( $this->sandbox . '/a/b/current' );
+
+		$this->assertFalse( is_dir( $this->sandbox . '/a' ) );
+		$this->assertSame( 'not a directory', file_get_contents( $this->sandbox . '/a' ) );
+		$this->assertStringContainsString( 'Log Directory creation failed : ' . $this->sandbox . '/a/b', file_get_contents( $this->sandbox . '/php-errors.txt' ) );
 	}
 
 	/** Logged PHP, valid or broken, is neither executed nor parsed. */

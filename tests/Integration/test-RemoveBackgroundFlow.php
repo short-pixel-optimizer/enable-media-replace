@@ -553,28 +553,29 @@ class RemoveBackgroundFlowTest extends EMR_AjaxTestCase {
 	}
 
 	/**
-	 * The AJAX endpoint is part of the remove-background feature, but
-	 * neither Ajax::remove_background() nor Api::request() consults
-	 * useFeature('background'): an author-restricted user, for whom
-	 * useFeature('background') is false and every UI entry point is
-	 * hidden, still gets the remote request sent (spending the free quota
-	 * or the site's Unlimited key) and a usable result back; only the
-	 * apply step (loadPost()) refuses. The endpoint should answer an error
-	 * without calling the API when useFeature('background') is false.
-	 *
-	 * How to recognise the fix: the response has `success` false, no
-	 * reducer request is logged, and the assertions on the successful
-	 * result fail.
+	 * The AJAX endpoint is part of the remove-background feature: for an
+	 * author-restricted user, for whom useFeature('background') is false
+	 * and every UI entry point is hidden, Api::request() answers the
+	 * permission error without sending anything to the API (no quota or
+	 * key spent) and without saving the background settings.
 	 */
-	public function test_the_ajax_preview_serves_an_author_restricted_user_pinned_for_deferred_fix() {
+	public function test_the_ajax_preview_refuses_an_author_restricted_user_without_calling_the_api() {
 		list( , $id ) = $this->authorWithImage();
 		$this->assertFalse( emr()->useFeature( 'background' ), 'Precondition: the feature is off for this user.' );
+		$settings = get_option( 'enable_media_replace', 'absent' );
 
 		$result = $this->preview( $id );
 
-		$this->assertTrue( $result->success, 'Pinned: the request is served.' );
-		$this->assertCount( 1, $this->api->requestsTo( 'free-reducer.php' ) );
-		$this->assertStringStartsWith( MockEmrApi::DOWNLOAD_BASE, $result->image );
+		$this->assertEquals(
+			(object) array(
+				'success' => false,
+				'image'   => null,
+				'message' => 'No permission for user',
+			),
+			$result
+		);
+		$this->assertSame( array(), $this->api->getRequests(), 'No API call.' );
+		$this->assertSame( $settings, get_option( 'enable_media_replace', 'absent' ), 'Nothing saved.' );
 	}
 
 	/**
@@ -600,24 +601,30 @@ class RemoveBackgroundFlowTest extends EMR_AjaxTestCase {
 	}
 
 	/**
-	 * Same gap as the author case: `emr/feature/background` false switches
-	 * the UI off, but the registered AJAX endpoint still sends the image
-	 * to the reducer and answers a result. The endpoint should refuse
-	 * without calling the API when the feature is disabled.
-	 *
-	 * How to recognise the fix: `success` is false and no reducer request
-	 * is logged.
+	 * Same gate as the author case: with `emr/feature/background` false
+	 * the registered AJAX endpoint refuses an administrator too, without
+	 * calling the API.
 	 */
-	public function test_the_ajax_preview_runs_with_the_feature_filter_off_pinned_for_deferred_fix() {
+	public function test_the_ajax_preview_refuses_with_the_feature_filter_off_without_calling_the_api() {
 		list( $id ) = $this->image();
 		$this->addHook( 'emr/feature/background', '__return_false' );
 		emr()->adminInit();
 		$this->assertFalse( emr()->useFeature( 'background' ), 'Precondition: the feature is off.' );
+		$this->assertTrue( emr()->checkImagePermission( get_post( $id ) ), 'Precondition: the user may edit the attachment.' );
+		$settings = get_option( 'enable_media_replace', 'absent' );
 
 		$result = $this->preview( $id );
 
-		$this->assertTrue( $result->success, 'Pinned: the request is served.' );
-		$this->assertCount( 1, $this->api->requestsTo( 'free-reducer.php' ) );
+		$this->assertEquals(
+			(object) array(
+				'success' => false,
+				'image'   => null,
+				'message' => 'No permission for user',
+			),
+			$result
+		);
+		$this->assertSame( array(), $this->api->getRequests(), 'No API call.' );
+		$this->assertSame( $settings, get_option( 'enable_media_replace', 'absent' ), 'Nothing saved.' );
 	}
 
 	// ---------------------------------------------------------------------

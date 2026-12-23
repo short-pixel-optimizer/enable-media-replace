@@ -140,6 +140,9 @@ class Api {
 	 * Sequence:
 	 * 1. Reads `attachment_id` from $posted_data; a missing one gives
 	 *    "No attachment ID given", a failed checkImagePermission() "No permission for user".
+	 *    The same message, with no request sent, when \emr()->useFeature() is false for the
+	 *    operation ('upscale' for a factor above 0, else 'background'): a feature switched
+	 *    off through the emr/feature/* filters, or an author-restricted user.
 	 *    `upscale` is intval() of `$posted_data['upscale']`, 0 when absent; any value other
 	 *    than 0, 2, 3 or 4 gives "Invalid upscale factor" before anything is saved or sent.
 	 * 2. Saves `bg_type`, `bg_color` (default '#ffffff') and `bg_transparency` from
@@ -184,13 +187,6 @@ class Api {
 	 * @todo The alpha suffix is `str_pad($transparency, 2, '0')` of the decimal 0-99 value,
 	 *       not a hex alpha: 50 becomes '50' (0x50, about 31 %), 5 becomes '05'. Suggested
 	 *       fix: `sprintf('%02X', round($transparency * 255 / 100))`.
-	 * @todo The feature gate is not checked: neither this method nor Ajax::remove_background()
-	 *       consults \emr()->useFeature('background') / useFeature('upscale'), so an
-	 *       author-restricted user (every entry point hidden) or a site that turned the
-	 *       feature off through the emr/feature/* filters still gets the remote request sent
-	 *       (spending the quota or the key) and a usable result key; only the apply step
-	 *       (loadPost()) refuses. Suggested fix: refuse here, next to checkImagePermission(),
-	 *       with the permission message and no request, when the feature is off for the user.
 	 *
 	 * @param  array $posted_data `attachment_id`, `upscale`, `background.type`, `.color`
 	 *                            and `.transparency`.
@@ -221,6 +217,14 @@ class Api {
 			$result->message = __('No permission for user', 'enable-media-replace');
 			return $result;
 	  }
+
+		// The feature gate of the screens (route()), also for the AJAX preview: no request when off.
+		if (false === emr()->useFeature($upscale > 0 ? 'upscale' : 'background')) {
+			$result = $this->getResponseObject();
+			$result->success = false;
+			$result->message = __('No permission for user', 'enable-media-replace');
+			return $result;
+		}
 
 		if (! in_array($upscale, array(0, 2, 3, 4), true))
 		{

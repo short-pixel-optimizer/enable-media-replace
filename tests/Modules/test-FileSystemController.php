@@ -517,27 +517,20 @@ class FileSystemControllerTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * downloadFile() decides success only by "does the target file exist
-	 * now". WP_Http streams the response body to the target whatever the
-	 * status code, so a 404 or 500 page is written to the target and the
-	 * method returns true, leaving an HTML error page where the caller
-	 * expects an image. The status code of the first response must be
-	 * checked (and the file removed) like download_url() does.
-	 *
-	 * Where: FileSystemController::downloadFile(), the success branch.
-	 *
-	 * How to recognise the fix: the call returns false for a 404 and the
-	 * target file is gone.
+	 * WP_Http streams the response body to the target whatever the status
+	 * code. A first response other than 200 is a failure: the error body
+	 * written to the target is deleted, the call returns false and there
+	 * is no retry through download_url().
 	 */
-	public function test_downloadFile_returns_true_for_an_error_status_pinned_for_deferred_fix() {
+	public function test_downloadFile_returns_false_and_removes_the_body_for_an_error_status() {
 		$this->mock_http( array( array( 404, '<html>Not Found</html>' ) ) );
 		$target = $this->sandbox . 'missing-remote.jpg';
 
 		$result = $this->fs->downloadFile( 'https://files.remote.test/404.jpg', $target );
 
-		$this->assertTrue( $result );
-		$this->assertSame( '<html>Not Found</html>', file_get_contents( $target ) );
-		$this->assertCount( 1, $this->requests );
+		$this->assertFalse( $result );
+		$this->assertFileDoesNotExist( $target );
+		$this->assertCount( 1, $this->requests, 'No retry.' );
 	}
 
 	/**
