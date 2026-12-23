@@ -22,7 +22,8 @@ use EnableMediaReplace\ShortPixelLogger\ShortPixelLogger as Log;
  *   and row it came from, and clears the matching object cache. This is
  *   what Replacer2::replace() uses.
  * - updatePost(): saves post content through wp_update_post(), for callers
- *   that want post hooks and revisions.
+ *   that want post hooks and revisions; optionally without the kses
+ *   filters (`bypass_kses`).
  *
  * A new object is created per use (Replacer2::Updater()). It fires no hooks
  * itself; wp_update_post() fires the usual post hooks.
@@ -154,16 +155,44 @@ class Updater
      * writes the original `post_modified` and `post_modified_gmt` back with
      * a direct `$wpdb` update and calls clean_post_cache().
      *
+     * kses: WordPress adds the kses filters on `init` and `set_current_user`
+     * when the current user lacks `unfiltered_html` (no user, as in cron and
+     * WP-CLI without --user; every role below super admin on multisite; any
+     * user under DISALLOW_UNFILTERED_HTML). wp_update_post() then filters the
+     * whole post_content, title and excerpt of the save, not only the part the
+     * caller changed: iframes, forms, scripts, inline SVG, <picture>/<source>
+     * and srcset/sizes are removed. With `bypass_kses` the filters are removed
+     * for this save (kses_remove_filters()) and set up again for the current
+     * user afterwards (kses_init()). Use it only when the caller changes
+     * content that was already accepted at its original save and escapes
+     * every value it inserts itself; the bypass also applies to whatever a
+     * `content_save_pre` or save hook adds during that save.
+     *
      * @global \wpdb $wpdb
      *
      * @param int    $post_id Post ID.
      * @param string $content New, unslashed post content.
+     * @param array  $args {
+     *     Optional. Save options.
+     *
+     *     @type bool $bypass_kses True to save without the kses filters,
+     *                             see above. Compared strictly: only boolean
+     *                             true enables it. Default false.
+     * }
      * @return bool True on success, false when the post does not exist or
      *              wp_update_post() returns a WP_Error.
+     *
+     * @todo With `bypass_kses`, an exception thrown by a hook during
+     *       wp_update_post() skips kses_init(), so the rest of the request
+     *       runs without the kses filters. Restore them in a `finally` block.
      */
-    public function updatePost($post_id, $content)
+    public function updatePost($post_id, $content, $args = ['bypass_kses' => false])
     {
         global $wpdb;
+
+        $args = wp_parse_args($args, [ 
+            'bypass_kses' => false, 
+        ]); 
 
         // Use the WordPress API so hooks, revisions and cache invalidation
         // run as expected. Preserve the original post_modified timestamps
@@ -183,12 +212,26 @@ class Updater
             'post_content' => wp_slash($content),
         ];
 
+        $kses_off = false;  // Check if it's there to begin with.
+        if (true === $args['bypass_kses'] && has_filter('content_save_pre', 'wp_filter_post_kses'))
+        {
+            kses_remove_filters(); 
+            $kses_off = true; 
+        }
+
         $result = wp_update_post($update, true);
+
+        if (true === $args['bypass_kses'] && true === $kses_off)
+        {
+            kses_init(); 
+        }
 
         if (is_wp_error($result)) {
             Log::addError('WP-Error during post update', $result->get_error_message());
             return false;
         }
+
+
 
         // Restore the original modified timestamps so themes and sitemaps
         // that display post_modified are not affected by content-only

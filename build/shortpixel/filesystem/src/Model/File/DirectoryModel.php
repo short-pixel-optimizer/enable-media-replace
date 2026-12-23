@@ -434,6 +434,10 @@ class DirectoryModel
    * check falls back to its parent, which is allowed. PHP still refuses the
    * file, so file functions on it fail with a warning, as they did before.
    *
+   * A path on a stream wrapper (FileSystemController::isStreamWrapperPath())
+   * is never restricted: PHP does not check such a path against
+   * open_basedir, it checks the local files the wrapper opens itself.
+   *
    * Cached in $is_restricted, which the constructor fills.
    *
    * The verdict passes through `shortpixel/file/basedir_check`, for hosts

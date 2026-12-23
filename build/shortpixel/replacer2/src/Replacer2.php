@@ -48,7 +48,10 @@ use EnableMediaReplace\Replacer\Libraries\Unserialize\Unserialize;
  * loadFormats(), which instantiates the integration modules; those are
  * singletons, so their hooks are registered only once per request. The
  * Setup (source, target, metadata, extra URLs) and the replace settings are
- * instance state and are not reset after replace().
+ * instance state and are not reset after replace(): a second replace() on
+ * the same instance starts from the data of the first one (extra URLs
+ * included) unless reset() is called in between. reset() clears the Setup
+ * only; the replace settings stay.
  *
  * replace() is built from the classes of this module: Classes\Setup
  * collects and balances the search/replace data, Classes\Finder finds the
@@ -75,13 +78,6 @@ use EnableMediaReplace\Replacer\Libraries\Unserialize\Unserialize;
  * - filter `shortpixel/replacer/save_meta_value` (replaceRecord())
  * - filter `shortpixel/replacer/content` (replaceContent())
  * - filter `shortpixel/file/basedir_check` (Classes\Setup::fileIsRestricted())
- *
- * @todo Extra URLs added with Data::addUrls() are never cleared, so a
- *       second replace() on the same instance reuses the extra URLs of the
- *       first one (unless overwritten by key). The consumers create a new
- *       instance per replacement, so it does not show there. Suggested fix:
- *       add a reset method to Setup/Data, or clear the extra URLs at the end
- *       of replace().
  */
 
 class Replacer2
@@ -141,6 +137,14 @@ class Replacer2
 	private $setup;
 
 	/**
+	 * Whether replace() ran a replacement (validation passed) since the
+	 * construction or the last reset(). A second one logs a warning.
+	 *
+	 * @var bool
+	 */
+	private $hasReplaced = false;
+
+	/**
 	 * Creates a replacer and loads the integration modules.
 	 *
 	 * @param string $component Name of the main replace run.
@@ -181,14 +185,33 @@ class Replacer2
 	 * Returns the Setup of this replacer, which collects and validates the
 	 * search and replace data.
 	 *
-	 * One Setup per Replacer2 instance: every call returns the same object,
-	 * so data set through it is what replace() uses.
+	 * Every call returns the same object until reset(), so data set through
+	 * it is what replace() uses. Do not keep the returned object across a
+	 * reset(): call Setup() again.
 	 *
 	 * @return Setup
 	 */
 	public function Setup()
 	{
 		 return $this->setup; 
+	}
+
+	/**
+	 * Drops all search and replace data (source, target, metadata, extra
+	 * URLs, validated data) by replacing the Setup with a new, empty one.
+	 *
+	 * Call it between two replace() runs on the same instance. A Setup
+	 * object fetched before the reset stays the old one: data set through
+	 * it no longer reaches replace(), so call Setup() again afterwards. The
+	 * component and the replace settings are kept; the record of an earlier
+	 * replacement is cleared, so the next replace() logs no warning.
+	 *
+	 * @return void
+	 */
+	public function reset()
+	{
+		$this->setup = new Setup();
+		$this->hasReplaced = false;
 	}
 
 	/**
@@ -226,6 +249,12 @@ class Replacer2
 	 *    With `thumbnails_only` the validation leaves the main file out (a
 	 *    `-scaled` metadata file that differs from it stays, see
 	 *    Setup::validateData()); the sides themselves are not changed.
+	 *    Once validation passes, the call counts as a replacement: a second
+	 *    one on the same instance without reset() in between logs a warning
+	 *    and still runs, with the data of the previous run (extra URLs
+	 *    included) unless it was overwritten. A call that returns before
+	 *    this point (missing URL, failed validation) does not count, so the
+	 *    caller can correct the data and call again.
 	 * 3. Fires `shortpixel/replacer/replace_urls`; returns 0 when nothing is
 	 *    left to search for.
 	 * 4. For the main run and every integration run (getReplaceRuns()):
@@ -266,6 +295,11 @@ class Replacer2
 		if (false === $this->setup->validateData($args)) {
 			return $this->setup->getValidationErrors();
 		}
+		if (true === $this->hasReplaced) {
+			Log::addWarn('Replacer: replace() called again on the same instance without reset(); the search and replace data of the previous run is reused');
+		}
+		$this->hasReplaced = true;
+
 		$data = $this->setup->getValidatedData();
 
 		$base_url = $data['base_url'];

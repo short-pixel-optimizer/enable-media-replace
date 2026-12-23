@@ -247,6 +247,10 @@ Class FileSystemController
             }
         }
 
+        // can happen if there are WP path errors.
+        if (! isset($url))
+          return false;
+
         $wp_home_path = (string) $this->getWPAbsPath();
         // If the whole WP homepath is still in URL, assume the replace when wrong ( not replaced w/ URL)
         // This happens when file is outside of wp_uploads_dir
@@ -265,9 +269,7 @@ Class FileSystemController
           $url = str_replace($wp_home_path, $home_url, $filepath);
         }
 
-        // can happen if there are WP path errors.
-        if (is_null($url))
-          return false;
+
 
         $parsed = parse_url($url); // returns array, null, or false.
 
@@ -297,9 +299,15 @@ Class FileSystemController
      * Tells whether a path looks like a URL: starts with `http`, `//`, or
      * contains `://` (offloaded files on `s3://` and similar).
      *
-     * Cheap string test, no network or file system access; the models call
-     * it before touching the path so that stream wrappers are not
-     * triggered for remote files.
+     * The exception is a path on a registered stream wrapper that is a file
+     * system (isStreamWrapperPath(): `vip://` on WordPress VIP, `s3://` or
+     * `gs://` when a plugin registers them): that is a local path, and PHP's
+     * file functions answer for it. The same `s3://` path is a URL when no
+     * such wrapper is registered.
+     *
+     * String tests and the list of registered wrappers only, no network or
+     * file system access; the models call it before touching the path so
+     * that stream wrappers are not triggered for remote files.
      *
      * @param string $path Path or URL.
      * @return bool
@@ -329,6 +337,24 @@ Class FileSystemController
         return false;
     }
 
+    /**
+     * Tells whether a path is on a registered PHP stream wrapper that
+     * stands for a file system, such as `vip://wp-content/uploads` on
+     * WordPress VIP or `s3://` / `gs://` when a plugin keeps the uploads
+     * there.
+     *
+     * True when the path has a scheme, does not start with `http`,
+     * WordPress knows the scheme as a registered wrapper (wp_is_stream())
+     * and the scheme is not one of the web or PHP-internal wrappers
+     * (`file`, `ftp`, `ftps`, `phar`, `data`, `php`, `glob`,
+     * `compress.zlib`, `compress.bzip2`, `zip`, `expect`, `ssh2.sftp`,
+     * `ssh2.scp`, `rar`, `ogg`). The models then treat the path as local:
+     * not virtual (pathIsUrl() answers false) and not checked against
+     * open_basedir (fileIsRestricted() of both models).
+     *
+     * @param string $path Path or URL.
+     * @return bool
+     */
     public function isStreamWrapperPath($path): bool
     {
       $path = (string) $path;
@@ -382,8 +408,11 @@ Class FileSystemController
      * wp_remote_get(). When that fails (logged), retries with
      * download_url(), which writes a temporary file that is then moved to
      * the destination; the timeout for that is PHP's max_execution_time,
-     * clamped to 60 seconds when unlimited and 30 when negative. Success
-     * means the destination exists afterwards; the content is not checked.
+     * clamped to 60 seconds when unlimited and 30 when negative. When the
+     * first request answers with a status other than 200, the body it
+     * streamed to the destination is deleted and false is returned, without
+     * a retry. Otherwise success means the destination exists afterwards;
+     * the content itself is not checked.
      *
      * @param string $url             Remote URL.
      * @param string $destinationPath Full local path to write.
@@ -400,8 +429,6 @@ Class FileSystemController
 			  $max_exec = 30;
 
 			$downloadTimeout = $max_exec;
-
-
       $destinationFile = $this->getFile($destinationPath);
 
       $args_for_get = array(
@@ -425,6 +452,12 @@ Class FileSystemController
         else {
           Log::addError('Secondary download failed', array($url, $response->get_error_messages(), $response->get_error_codes() ));
         }
+      }
+      elseif(wp_remote_retrieve_response_code($response) != 200)
+      {
+         Log::addError('Download failed, HTTP status ' . wp_remote_retrieve_response_code($response), array($url));
+         @unlink($destinationPath); // the error body was streamed here
+         return false; 
       }
       else { // success, at least the download.
           $destinationFile = $this->getFile($response['filename']);

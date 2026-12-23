@@ -28,6 +28,12 @@ if ( ! defined( 'ABSPATH' ) ) {
  * first use and cached; resetStatus() clears them after an operation that
  * changed the file, and copy(), move() and delete() call it.
  *
+ * Stream wrappers: a path on a registered stream wrapper that is a file
+ * system (`vip://`, `s3://`, `gs://`; see
+ * FileSystemController::isStreamWrapperPath()) is a local path for the
+ * model: it is not virtual, never counts as outside open_basedir, and PHP's
+ * file functions answer for it.
+ *
  * Virtual files: a URL that does not belong to this site cannot be mapped
  * to a path. The model then becomes virtual (is_virtual()) and asks
  * through the `shortpixel/image/urltopath` filter whether an integration
@@ -51,11 +57,15 @@ if ( ! defined( 'ABSPATH' ) ) {
  * - filter `shortpixel/file/basedir_check` (fileIsRestricted())
  * - filter `shortpixel/image/urltopath` (UrlToPath())
  *
- * @todo $is_restricted is initialised to false and fileIsRestricted()
- *       returns the cached value whenever it is not null, so the
- *       open_basedir check never runs for a fresh model; it only runs
- *       after resetStatus() has set the property to null. Suggested fix:
- *       initialise $is_restricted to null.
+ * @todo delete() never returns for a file that counts as restricted
+ *       (fileIsRestricted(), or the `shortpixel/file/basedir_check` filter
+ *       answering true) while PHP can reach it: exists() is false, the file
+ *       is still on disk afterwards, so delete() asks is_writable(), which
+ *       for a "missing" file probes with create() and delete(), and that
+ *       delete() starts over. The request ends on the memory limit, with
+ *       one log line per round. Suggested fix: do not ask is_writable() in
+ *       delete() for a file that counts as missing, or let is_writable()
+ *       answer false for a restricted path without the probe.
  * @todo setFileInfo() takes the extension from mb_pathinfo(), which
  *       pre-fills 'extension' with '', so getExtension() returns '' rather
  *       than null for a file without extension. Suggested fix: treat the
@@ -186,8 +196,9 @@ class FileModel
   protected $is_virtual = false;
 
   /**
-   * Cached open_basedir verdict of fileIsRestricted(). See the class
-   * @todo about its initial value.
+   * Cached open_basedir verdict of fileIsRestricted(): null until the
+   * first check, a bool afterwards. setFileInfo() and resetStatus() set it
+   * back to null.
    *
    * @var bool|null
    */
@@ -400,7 +411,8 @@ class FileModel
    * Virtual files are not writable unless UrlToPath() marked them
    * stateless. For an existing local file PHP's is_writable() decides; for
    * a missing one the only reliable probe is to create() and delete() an
-   * empty file, which is what happens.
+   * empty file, which is what happens (see the class @todo for a file that
+   * only counts as missing).
    *
    * @return bool
    */
@@ -741,7 +753,9 @@ class FileModel
   /**
    * Deletes the file through wp_delete_file(), so WordPress' own filter
    * runs. Success means the file is gone afterwards, whether or not it
-   * existed before (a missing file is logged as a warning).
+   * existed before (a missing file is logged as a warning). See the class
+   * @todo: for a file that counts as restricted but is on disk, the call
+   * does not return.
    *
    * @return bool
    */
@@ -1044,7 +1058,12 @@ class FileModel
    * check falls back to its parent, which is allowed. PHP still refuses the
    * file, so file functions on it fail with a warning, as they did before.
    *
-   * Cached in $is_restricted (see the class @todo about its initial value).
+   * A path on a stream wrapper (FileSystemController::isStreamWrapperPath())
+   * is never restricted: PHP does not check such a path against
+   * open_basedir, it checks the local files the wrapper opens itself.
+   *
+   * Cached in $is_restricted, which starts as null; setFileInfo() and
+   * resetStatus() clear it.
    *
    * The verdict passes through `shortpixel/file/basedir_check`, for hosts
    * where this check still gets it wrong.

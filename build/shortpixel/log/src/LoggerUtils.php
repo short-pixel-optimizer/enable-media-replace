@@ -172,14 +172,20 @@ class LoggerUtils
   }
 
   /**
-   * Creates the log directory (one level, not recursive) and secures it.
+   * Creates the log directory, with any missing parents, and secures it.
+   *
+   * The new directories get the permissions of the nearest existing parent,
+   * whatever the umask is, so that a web server and a WP-CLI user that share
+   * the uploads directory through its group can both write their log. Only the
+   * log directory itself gets a .htaccess, not the parents.
    *
    * @param string $dirPath Absolute path of the directory.
    * @return bool False when the directory could not be created or secured.
    */
   public static function createLogDir(string $dirPath): bool
   {
-    if (false === @mkdir($dirPath)) {
+    // Silenced: directly under a stream wrapper root wp_mkdir_p() also runs chmod() on a path that does not exist.
+    if (false === @wp_mkdir_p($dirPath)) {
       clearstatcache();
       return is_dir($dirPath); // a parallel request can have created it.
     }

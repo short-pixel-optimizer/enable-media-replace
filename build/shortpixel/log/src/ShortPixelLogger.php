@@ -45,8 +45,9 @@ namespace EnableMediaReplace\ShortPixelLogger;
  *
  * Protection: the log cannot be read by requesting the file. It always has a
  * `.php` extension (setLogPath() adds it) and starts with an exit()
- * statement. A missing log directory is created, one level deep, with a
- * .htaccess that denies access; a directory that exists already is not
+ * statement. A missing log directory is created, with its missing parents and
+ * the permissions of the nearest existing one, and gets a .htaccess that
+ * denies access; a directory that exists already is not
  * touched, because it can be the uploads directory itself. Consumers should
  * therefore pass a path in a subdirectory of their own. The file is read
  * through outputLog() with the key stored in `<log name>-key.php` next to it,
@@ -560,8 +561,8 @@ class ShortPixelLogger
    *
    * @param string $logPath Absolute path of the log file. `.php` is added
    *                        when it has another or no extension. A missing
-   *                        directory is created and secured when its parent
-   *                        exists.
+   *                        directory is created, parents included, and
+   *                        secured.
    * @return void
    */
   public function setLogPath($logPath)
