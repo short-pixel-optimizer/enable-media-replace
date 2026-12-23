@@ -15,6 +15,13 @@
  * through the wrapper, and a test can look at the result on disk with the
  * plain file functions (EMR_TestStreamWrapper::path()).
  *
+ * EMR_TestStreamWrapper::refuseOnClose() makes the wrapper behave like a
+ * remote file system that uploads a file when it is closed and can refuse
+ * it then (the VIP File System refuses types WordPress does not allow for
+ * uploads): the bytes are written, PHP's copy() answers true, and the file
+ * is not there afterwards. EMR_TestStreamWrapper::$written lists every path
+ * opened for writing.
+ *
  * @package Enable_Media_Replace
  */
 
@@ -29,6 +36,19 @@ if ( ! class_exists( 'EMR_TestStreamWrapper', false ) ) {
 
 		/** @var string|null The folder on disk behind `emrvip://`, without trailing slash. */
 		private static $root = null;
+
+		/**
+		 * @var callable|null Called with the wrapper path of a file that was
+		 *                    opened for writing, when it is closed; a true
+		 *                    answer removes the file, as a refused upload.
+		 */
+		private static $refuse = null;
+
+		/** @var string[] Wrapper paths opened for writing, in order. */
+		public static $written = array();
+
+		/** @var string|null Wrapper path of the open file, when it is open for writing. */
+		private $writing = null;
 
 		/** @var resource|null Set by PHP. */
 		public $context;
@@ -55,7 +75,19 @@ if ( ! class_exists( 'EMR_TestStreamWrapper', false ) ) {
 			if ( in_array( self::SCHEME, stream_get_wrappers(), true ) ) {
 				stream_wrapper_unregister( self::SCHEME );
 			}
-			self::$root = null;
+			self::$root    = null;
+			self::$refuse  = null;
+			self::$written = array();
+		}
+
+		/**
+		 * Refuses to keep the files a callback names, when they are closed
+		 * after a write.
+		 *
+		 * @param callable|null $callback Gets the wrapper path, answers true to refuse. Null keeps every file.
+		 */
+		public static function refuseOnClose( $callback ) {
+			self::$refuse = $callback;
 		}
 
 		/**
@@ -76,6 +108,10 @@ if ( ! class_exists( 'EMR_TestStreamWrapper', false ) ) {
 				return false;
 			}
 			$this->handle = $handle;
+			if ( strpbrk( $mode, 'waxc+' ) ) {
+				$this->writing   = $uri;
+				self::$written[] = $uri;
+			}
 			return true;
 		}
 
@@ -106,6 +142,10 @@ if ( ! class_exists( 'EMR_TestStreamWrapper', false ) ) {
 		public function stream_close() {
 			fclose( $this->handle );
 			$this->handle = null;
+			if ( null !== $this->writing && null !== self::$refuse && call_user_func( self::$refuse, $this->writing ) ) {
+				@unlink( self::path( $this->writing ) );
+			}
+			$this->writing = null;
 		}
 
 		public function stream_stat() {

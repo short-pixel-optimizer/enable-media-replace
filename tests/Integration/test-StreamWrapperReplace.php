@@ -332,6 +332,119 @@ class StreamWrapperReplaceTest extends EMR_IntegrationTestCase {
 	}
 
 	// ---------------------------------------------------------------------
+	// A wrapper that refuses a file when it is closed (a remote file system).
+	// ---------------------------------------------------------------------
+
+	/**
+	 * refuseOnClose() callback in the manner of the VIP File System: refuses
+	 * a hidden file and a file of a type WordPress does not allow for uploads.
+	 */
+	public function refusesWhatUploadsWouldRefuse( $path ) {
+		$name  = wp_basename( $path );
+		$check = wp_check_filetype( $name );
+		return '.' === $name[0] || empty( $check['ext'] );
+	}
+
+	/** refuseOnClose() callback: refuses the temporary copy of run(), whatever its name. */
+	public function refusesTheStagedCopy( $path ) {
+		return false !== strpos( wp_basename( $path ), 'emr-replace-' );
+	}
+
+	/**
+	 * Wrapper paths opened for writing in a folder, in order. Other folders
+	 * are left out: the debug log writes to its own folder of the uploads.
+	 */
+	private function writtenIn( $folder ) {
+		$paths = array();
+		foreach ( EMR_TestStreamWrapper::$written as $path ) {
+			if ( dirname( $path ) === $folder ) {
+				$paths[] = $path;
+			}
+		}
+		return $paths;
+	}
+
+	/** The replaces on a file system that refuses what uploads would refuse: array( kind ). */
+	public function replacesOnAFileSystemThatChecksTypes() {
+		return array(
+			'an image, same file name' => array( 'replace' ),
+			'a document'               => array( 'document' ),
+		);
+	}
+
+	/**
+	 * A file system that refuses files of types WordPress does not allow for
+	 * uploads, and hidden files, as the VIP File System does: "just replace"
+	 * works, because run() writes its temporary copy as an `emr-replace-<id>`
+	 * file with the target's extension. The file holds the uploaded bytes and
+	 * no temporary copy is left.
+	 *
+	 * @dataProvider replacesOnAFileSystemThatChecksTypes
+	 */
+	public function test_a_replace_on_a_file_system_that_refuses_other_types_replaces_the_file( $kind ) {
+		if ( 'document' === $kind ) {
+			$file   = $this->documentOnTheWrapper();
+			$params = $this->flowParams( $file['id'], $this->tmpText( "the new text, longer\n" ), $file['name'] );
+			$expect = array( $file['name'] );
+			$ext    = 'txt';
+		} else {
+			$file   = $this->imageOnTheWrapper();
+			$params = $this->flowParams( $file['id'], $this->tmpJpeg( 200, 100 ), 'upload.jpg' );
+			$expect = array( $file['base'] . '-150x100.jpg', $file['name'] );
+			$ext    = 'jpg';
+		}
+		EMR_TestStreamWrapper::refuseOnClose( array( $this, 'refusesWhatUploadsWouldRefuse' ) );
+		EMR_TestStreamWrapper::$written = array();
+
+		$run = $this->attempt( $file['id'], $params );
+
+		$this->assertTrue( $run['result'] );
+		$this->assertNull( $run['error'] );
+		$this->assertSame( $expect, $this->namesIn( $this->month ), 'The new file (and its size); no temporary copy is left.' );
+		$this->assertSame( $run['upload_md5'], md5_file( $this->disk( $this->month . '/' . $file['name'] ) ) );
+		$this->assertSame( $this->month . '/' . $file['name'], get_attached_file( $file['id'] ) );
+
+		$written = $this->writtenIn( $this->month );
+		$this->assertNotEmpty( $written, 'Precondition: the wrapper saw the writes in the target folder.' );
+		$staged = $written[0];
+		$this->assertMatchesRegularExpression( '/^emr-replace-[0-9a-f]+\.' . $ext . '$/', wp_basename( $staged ), 'The temporary copy has the extension of the target and no leading dot.' );
+	}
+
+	/**
+	 * A file system that takes the bytes of the temporary copy and then
+	 * refuses to store it: PHP's copy() answers true, but the copy is not
+	 * there. run() checks the copy on the file system before it removes
+	 * anything, so it ends with ERROR_COPY_FAILED and the attachment keeps
+	 * its file, its sizes and its metadata.
+	 */
+	public function test_a_temporary_copy_the_file_system_refuses_keeps_the_current_file() {
+		$file   = $this->imageOnTheWrapper();
+		$id     = $file['id'];
+		$meta   = wp_get_attachment_metadata( $id );
+		$hashes = array();
+		foreach ( $file['files'] as $name ) {
+			$hashes[ $name ] = md5_file( $this->disk( $this->month . '/' . $name ) );
+		}
+		$params = $this->flowParams( $id, $this->tmpJpeg( 200, 100 ), 'upload.jpg' );
+		EMR_TestStreamWrapper::refuseOnClose( array( $this, 'refusesTheStagedCopy' ) );
+		EMR_TestStreamWrapper::$written = array();
+
+		$run = $this->attempt( $id, $params );
+
+		$written = $this->writtenIn( $this->month );
+		$this->assertNotEmpty( $written, 'Precondition: run() wrote in the target folder through the wrapper.' );
+		$this->assertTrue( $this->refusesTheStagedCopy( $written[0] ), 'Precondition: the first write there is the temporary copy, which the wrapper refused.' );
+		$this->assertFalse( $run['result'] );
+		$this->assertSame( ReplaceController::ERROR_COPY_FAILED, $run['error'] );
+		$this->assertSame( $file['files'], $this->namesIn( $this->month ), 'The image and its sizes stay; no temporary copy is left.' );
+		foreach ( $hashes as $name => $md5 ) {
+			$this->assertSame( $md5, md5_file( $this->disk( $this->month . '/' . $name ) ), "$name is unchanged." );
+		}
+		$this->assertSame( $this->month . '/' . $file['name'], get_attached_file( $id ) );
+		$this->assertSame( $meta, wp_get_attachment_metadata( $id ), 'The metadata stays.' );
+	}
+
+	// ---------------------------------------------------------------------
 	// A host that answers one of the module's filters keeps working.
 	// ---------------------------------------------------------------------
 

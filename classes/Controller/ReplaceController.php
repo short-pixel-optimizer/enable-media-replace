@@ -395,12 +395,16 @@ class ReplaceController
 	 *    that fails: ERROR_DESTINATION_FAIL, the temporary upload is removed and run() returns
 	 *    false; nothing else has changed.
 	 * 4. Snapshots the permissions of the source file (-1 when it does not exist).
-	 * 5. Copies the temporary upload into the target directory under a temporary name
-	 *    (`.emr-replace-<id>.tmp`). When that fails: ERROR_COPY_FAILED, the temporary upload
-	 *    is removed and run() returns false; the current files are untouched.
+	 * 5. Copies the temporary upload into the target directory under a temporary name with
+	 *    the target's extension (`emr-replace-<id>.<ext>`, getStagedFileName()), then checks
+	 *    on the file system that the copy is there with the upload's size
+	 *    (isStagedCopyComplete()). When either fails: ERROR_COPY_FAILED, the copy and the
+	 *    temporary upload are removed and run() returns false; the current files are
+	 *    untouched.
 	 * 6. removeCurrent(): deletes the current file, its sizes and backups from disk.
 	 * 7. Moves the copy to the target (FileModel::move()). When that fails:
-	 *    ERROR_COPY_FAILED and run() returns false, with the current files already gone.
+	 *    ERROR_COPY_FAILED, the copy and the temporary upload are removed and run() returns
+	 *    false, with the current files already gone.
 	 *    Then deletes the temporary upload (a failure is logged), resets the target status
 	 *    and gives the new file the mode of the old one (FileModel::setPermissions()) when
 	 *    the snapshot is > 0.
@@ -432,11 +436,10 @@ class ReplaceController
 	 *
 	 * @todo run() returns true when ERROR_UPDATE_POST is set in step 14, so callers that only
 	 *       check the return value show the success screen. Suggested fix: return false.
-	 * @todo When step 7 fails, the current file and its sizes are already gone (step 6), the
-	 *       staged `.emr-replace-<id>.tmp` is left behind and the attachment points to a
-	 *       missing file. Step 5 only checks the return value of the copy. Suggested fix:
-	 *       check that the staged copy exists before removeCurrent(), and delete it when the
-	 *       move fails.
+	 * @todo When step 7 fails after a complete copy, the current file and its sizes are
+	 *       already gone (step 6) and the attachment points to a missing file. Suggested fix:
+	 *       in MODE_REPLACE, let removeCurrent() keep the main file, which the move
+	 *       overwrites, so that only the sizes are gone before the new file is in place.
 	 *
 	 * @global \wpdb $wpdb Used for the direct guid update.
 	 * @hook action wp_handle_replace
@@ -485,9 +488,9 @@ class ReplaceController
 		// until that copy exists, so a failed copy leaves the current file as it is. In
 		// MODE_REPLACE the target is the current file, so copying onto it directly could not
 		// tell a failed copy from the file that was already there.
-		$stagedFile = $this->fs()->getFile(trailingslashit((string) $directoryObj) . uniqid('.emr-replace-') . '.tmp');
+		$stagedFile = $this->fs()->getFile(trailingslashit((string) $directoryObj) . $this->getStagedFileName($targetFileObj));
 
-		if (false === $fileObj->copy($stagedFile)) {
+		if (false === $fileObj->copy($stagedFile) || false === $this->isStagedCopyComplete($stagedFile, $fileObj)) {
 			Log::addError('Copy to the target directory failed, replace aborted', array($this->tmpUploadPath, $stagedFile->getFullPath()));
 			$this->lastError = self::ERROR_COPY_FAILED;
 			$stagedFile->delete();
@@ -500,6 +503,7 @@ class ReplaceController
 		if (false === $stagedFile->move($targetFileObj)) {
 			Log::addError('Moving the copied file to the target failed', array($stagedFile->getFullPath(), $targetFileObj->getFullPath()));
 			$this->lastError = self::ERROR_COPY_FAILED;
+			$stagedFile->delete();
 			$fileObj->delete();
 			return false;
 		}
@@ -909,6 +913,55 @@ class ReplaceController
 		$updated = $wpdb->update($wpdb->posts, $update_ar, array('ID' => $this->post_id));
 
 		wp_cache_delete($this->post_id, 'posts');
+	}
+
+	/**
+	 * Name of the temporary copy that run() writes next to the target: `emr-replace-<id>`
+	 * with the target's extension, as typed (`emr-replace-<id>.jpg`), and without an
+	 * extension when the target has none.
+	 *
+	 * The name has no leading dot and the type of the file it becomes, because file
+	 * systems behind a stream wrapper (the VIP File System, for one) refuse to store a file
+	 * of a type WordPress does not allow for uploads, or a hidden one.
+	 *
+	 * @param \EnableMediaReplace\FileSystem\Model\File\FileModel $targetFileObj The target.
+	 * @return string File name, without folder.
+	 */
+	protected function getStagedFileName($targetFileObj)
+	{
+		$extension = pathinfo((string) $targetFileObj->getFullPath(), PATHINFO_EXTENSION);
+		$name = uniqid('emr-replace-');
+
+		return (strlen($extension) > 0) ? $name . '.' . $extension : $name;
+	}
+
+	/**
+	 * Tells whether the temporary copy is in place, checked on the file system and not on
+	 * the answer of copy(): PHP's copy() to a stream wrapper answers true once the bytes
+	 * are written to the stream, even when the wrapper then fails to store the file (a
+	 * remote file system that refuses it on close). run() removes the current file only
+	 * after this check.
+	 *
+	 * @param \EnableMediaReplace\FileSystem\Model\File\FileModel $stagedFile The temporary copy.
+	 * @param \EnableMediaReplace\FileSystem\Model\File\FileModel $uploadFile The upload it was copied from.
+	 * @return bool True when the copy exists and has the size of the upload.
+	 */
+	protected function isStagedCopyComplete($stagedFile, $uploadFile)
+	{
+		$stagedFile->resetStatus();
+		if (false === $stagedFile->exists(true)) {
+			Log::addError('Copy reported success, but the copied file is not there', $stagedFile->getFullPath());
+			return false;
+		}
+
+		$stagedSize = $stagedFile->getFileSize();
+		$uploadSize = $uploadFile->getFileSize();
+		if ($stagedSize !== $uploadSize) {
+			Log::addError('Copied file differs in size from the upload', array($stagedFile->getFullPath(), $stagedSize, $uploadSize));
+			return false;
+		}
+
+		return true;
 	}
 
 	/**
